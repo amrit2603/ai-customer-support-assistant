@@ -1,4 +1,5 @@
 """REST API for the React frontend: chat, escalation tickets, analytics."""
+import json
 import logging
 import os
 import re
@@ -40,10 +41,32 @@ def db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
-    if "rating" not in cols:  # migrate databases created before ratings existed
-        conn.execute("ALTER TABLE messages ADD COLUMN rating INTEGER")
+    # migrate databases created before these columns existed
+    for table, col, kind in [("messages", "rating", "INTEGER"),
+                             ("tickets", "first_reply_at", "TEXT"), ("tickets", "resolved_at", "TEXT")]:
+        if col not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
     return conn
+
+
+def notify_escalation(ticket_id: int, category: str):
+    """Post new escalations to a Slack or Discord incoming webhook, if configured."""
+    url = os.getenv("ESCALATION_WEBHOOK_URL")
+    if not url:
+        return
+    # Customer text is left out on purpose: it could carry @everyone pings or fake links into the team channel.
+    site = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or ""
+    text = f"New escalated {category} ticket #{ticket_id}." + (f" Open the Agent Desk: {site.rstrip('/')}/#/agent" if site else "")
+    # Slack reads "text", Discord "content"; allowed_mentions stops Discord pinging anyone.
+    body = json.dumps({"text": text, "content": text, "allowed_mentions": {"parse": []}}).encode()
+
+    def post():
+        try:
+            req = urllib.request.Request(url, body, {"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=10).close()
+        except Exception:
+            log.warning("escalation webhook failed", exc_info=True)
+    threading.Thread(target=post, daemon=True).start()
 
 
 app = FastAPI(title="AI Customer Support API")
@@ -94,6 +117,11 @@ class TicketUpdate(BaseModel):
     status: Literal["open", "resolved"]
 
 
+class ReplyIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    resolve: bool = False
+
+
 class RatingIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
     rating: Literal[1, -1]
@@ -132,6 +160,7 @@ def chat(body: ChatIn):
                 "INSERT INTO tickets (session_id, query, category, sentiment) VALUES (?, ?, ?, ?)",
                 (body.session_id, body.message, result["category"], result["sentiment"]),
             ).lastrowid
+            notify_escalation(ticket_id, result["category"])
     return {**{k: result[k] for k in ("category", "sentiment", "response", "escalated")},
             "ticket_id": ticket_id, "message_id": message_id}
 
@@ -167,7 +196,7 @@ def subscribe(body: SubscribeIn):
 def tickets(status: Literal["open", "resolved"] | None = None):
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, query, category, sentiment, status, created_at FROM tickets WHERE ?1 IS NULL OR status=?1 ORDER BY id DESC", (status,)
+            "SELECT id, query, category, sentiment, status, created_at, first_reply_at, resolved_at FROM tickets WHERE ?1 IS NULL OR status=?1 ORDER BY id DESC", (status,)
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -184,9 +213,53 @@ def ticket_messages(ticket_id: int):
 @app.patch("/api/tickets/{ticket_id}", dependencies=staff)
 def update_ticket(ticket_id: int, body: TicketUpdate):
     with db() as conn:
-        if not conn.execute("UPDATE tickets SET status=? WHERE id=?", (body.status, ticket_id)).rowcount:
+        if not conn.execute(
+            "UPDATE tickets SET status=?1, resolved_at=CASE WHEN ?1='resolved' THEN CURRENT_TIMESTAMP END "
+            "WHERE id=?2", (body.status, ticket_id)).rowcount:
             raise HTTPException(404, "Ticket not found")
     return {"id": ticket_id, "status": body.status}
+
+
+def ticket_or_404(conn, ticket_id: int):
+    t = conn.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+    if not t:
+        raise HTTPException(404, "Ticket not found")
+    return t
+
+
+@app.post("/api/tickets/{ticket_id}/reply", dependencies=staff)
+def reply_ticket(ticket_id: int, body: ReplyIn):
+    """A human agent answers the customer; the reply shows up in the customer's chat."""
+    with db() as conn:
+        t = ticket_or_404(conn, ticket_id)
+        conn.execute("INSERT INTO messages (session_id, role, content) VALUES (?, 'agent', ?)",
+                     (t["session_id"], body.message))
+        conn.execute("UPDATE tickets SET first_reply_at=COALESCE(first_reply_at, CURRENT_TIMESTAMP) WHERE id=?",
+                     (ticket_id,))
+        if body.resolve:
+            conn.execute("UPDATE tickets SET status='resolved', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
+                         (ticket_id,))
+    return {"id": ticket_id, "status": "resolved" if body.resolve else t["status"]}
+
+
+@app.post("/api/tickets/{ticket_id}/suggest", dependencies=staff)
+def suggest(ticket_id: int):
+    with db() as conn:
+        t = ticket_or_404(conn, ticket_id)
+        rows = conn.execute("SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 12",
+                            (t["session_id"],)).fetchall()
+    names = {"user": "Customer", "assistant": "Assistant", "agent": "Agent"}
+    conversation = "\n".join(f"{names[r['role']]}: {r['content']}" for r in reversed(rows))
+    try:
+        return {"draft": support.suggest_reply(conversation, t["category"], t["sentiment"])}
+    except Exception as e:
+        log.exception("suggest reply failed")
+        raise HTTPException(502, "AI service temporarily unavailable") from e
+
+
+@app.get("/api/integrations", dependencies=staff)
+def integrations():
+    return {"webhook": bool(os.getenv("ESCALATION_WEBHOOK_URL"))}
 
 
 @app.get("/api/stats", dependencies=staff)
@@ -205,7 +278,19 @@ def stats(range: Literal["day", "week", "month", "all"] = "all"):
             f"SELECT COALESCE(SUM(rating = 1), 0), COUNT(rating) FROM messages "
             f"WHERE role='assistant' AND created_at >= {since}", args).fetchone()
         open_tickets = conn.execute("SELECT COUNT(*) FROM tickets WHERE status='open'").fetchone()[0]
+        first_reply = conn.execute(
+            "SELECT AVG((julianday(first_reply_at) - julianday(created_at)) * 1440) FROM tickets "
+            "WHERE first_reply_at IS NOT NULL").fetchone()[0]
+        # last 14 days, one row per day that had traffic
+        daily = [dict(r) for r in conn.execute(
+            "SELECT date(created_at) AS day, COUNT(*) AS total, "
+            "SUM(sentiment='Positive') AS positive, SUM(sentiment='Neutral') AS neutral, "
+            "SUM(sentiment='Negative') AS negative FROM messages "
+            "WHERE role='user' AND created_at >= datetime('now', '-13 days', 'start of day') "
+            "GROUP BY day ORDER BY day")]
         return {"total": total, "escalated": escalated, "open_tickets": open_tickets,
+                "avg_first_reply_minutes": None if first_reply is None else round(first_reply, 1),
+                "daily": daily,
                 "csat": round(up / rated * 100) if rated else None, "rated": rated,
                 "by_category": group("category"), "by_sentiment": group("sentiment")}
 

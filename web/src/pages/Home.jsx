@@ -1,15 +1,23 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { DESKS, Mascot, Select, RANGE_OPTIONS } from '../ui'
+import { Bot, Globe, Headset, Receipt, Settings } from 'lucide-react'
+import { DESKS, Select, RANGE_OPTIONS } from '../ui'
 
 // Floating tiles around the hero, like the app-icon tiles in the design.
 const TILES = [
-  { icon: '🎧', cls: 'left-[16%] top-[12%] h-16 w-16 bg-black text-3xl', delay: '0s' },
-  { icon: '🌐', cls: 'left-[4%] top-[40%] h-28 w-28 bg-black text-6xl', delay: '1s' },
-  { icon: '⚙️', cls: 'left-[14%] bottom-[6%] h-28 w-28 bg-neutral-200 text-5xl', delay: '2s' },
-  { icon: '🧾', cls: 'right-[12%] top-[14%] h-20 w-20 bg-[#8b3dff] text-4xl', delay: '1.5s' },
-  { icon: <Mascot className="h-28 w-28" />, key: 'mascot', cls: 'right-[6%] bottom-[10%] h-36 w-36 bg-[#d8ff3d]', delay: '0.5s' },
+  { Icon: Headset, cls: 'left-[16%] top-[12%] h-16 w-16 bg-black text-white', size: 'h-7 w-7', delay: '0s' },
+  { Icon: Globe, cls: 'left-[4%] top-[40%] h-28 w-28 bg-black text-[#3dd6ff]', size: 'h-14 w-14', delay: '1s' },
+  { Icon: Settings, cls: 'left-[14%] bottom-[6%] h-28 w-28 bg-neutral-200 text-neutral-500', size: 'h-12 w-12', delay: '2s' },
+  { Icon: Receipt, cls: 'right-[12%] top-[14%] h-20 w-20 bg-[#8b3dff] text-white', size: 'h-9 w-9', delay: '1.5s' },
 ]
+
+// Drop an illustration at web/public/hero.png to fill the big tile; until then it shows an icon.
+function HeroArt() {
+  const [missing, setMissing] = useState(false)
+  return missing
+    ? <Bot className="h-16 w-16 text-black" aria-hidden="true" />
+    : <img src="/hero.png" alt="" onError={() => setMissing(true)} className="h-full w-full rounded-3xl object-cover" />
+}
 
 const STEPS = [
   ['01', 'Classify', 'Every message is sorted into Technical, Billing or General.'],
@@ -22,18 +30,22 @@ const FAQ = [
   ['Is the assistant available 24/7?', 'Yes. Replies are generated instantly at any hour; escalated tickets are picked up by the support team.'],
   ['When will a human take over?', 'Whenever a message reads as negative or frustrated, it is escalated automatically and you get a ticket number.'],
   ['Does it remember the conversation?', 'Yes. Recent messages in your conversation are used as context for each reply.'],
-  ['How do I rate an answer?', 'Use the 👍 / 👎 buttons under any reply. Ratings help the team improve answers.'],
+  ['How do I rate an answer?', 'Use the thumbs up / down buttons under any reply. Ratings help the team improve answers.'],
+  ['Will a real person reply to me?', 'Yes. Escalated chats get a ticket, and a support agent replies right inside the same chat window.'],
 ]
 
 function Hero({ go }) {
   return (
     <section className="dots-light relative overflow-hidden">
-      {TILES.map((t) => (
-        <span key={t.key || t.icon} aria-hidden="true" style={{ animationDelay: t.delay }}
-          className={`tile absolute hidden animate-float md:flex ${t.cls}`}>
-          {t.icon}
+      {TILES.map(({ Icon, cls, size, delay }) => (
+        <span key={cls} aria-hidden="true" style={{ animationDelay: delay }} className={`tile absolute hidden animate-float md:flex ${cls}`}>
+          <Icon className={size} strokeWidth={1.75} />
         </span>
       ))}
+      <span style={{ animationDelay: '0.5s' }}
+        className="tile absolute bottom-[10%] right-[6%] hidden h-36 w-36 animate-float overflow-hidden bg-[#d8ff3d] md:flex">
+        <HeroArt />
+      </span>
       <div className="relative mx-auto flex max-w-2xl flex-col items-center px-6 py-28 text-center md:py-40">
         <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight md:text-7xl">
           AI-Powered<br />Customer Support
@@ -69,7 +81,7 @@ function Desks({ go }) {
             <button key={d.key} onClick={() => go('/chat', d.sample)}
               className="group rounded-2xl border border-white/15 bg-black p-3 text-left transition hover:-translate-y-1 hover:border-white/40">
               <div className={`relative flex aspect-[4/3.4] items-center justify-center overflow-hidden rounded-xl ${d.bg} ${d.pattern}`}>
-                <span className="text-[7rem] drop-shadow-2xl transition group-hover:scale-110" aria-hidden="true">{d.icon}</span>
+                <d.Icon className="h-28 w-28 text-white drop-shadow-2xl transition group-hover:scale-110" strokeWidth={1.5} aria-hidden="true" />
               </div>
               <div className="py-5 text-center">
                 <h3 className="text-2xl font-semibold text-neutral-200">{d.title}</h3>

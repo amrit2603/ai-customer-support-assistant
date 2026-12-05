@@ -1,3 +1,4 @@
+import json
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
@@ -134,3 +135,51 @@ def test_keep_alive_starts_only_on_render(tmp_path, monkeypatch):
     server.start_keep_alive()
     assert len(started) == 1
     assert client(tmp_path, monkeypatch).get("/api/health").json() == {"ok": True}
+
+
+def test_agent_reply_reaches_customer_and_tracks_times(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    use_fake_llm(monkeypatch, "Billing", "Negative")
+    c.post("/api/chat", json={"session_id": "cust", "message": "Charged twice!"})
+
+    assert c.post("/api/tickets/1/reply", json={"message": "Refunded."}).status_code == 401
+    assert c.post("/api/tickets/9/reply", json={"message": "x"}, headers=AGENT).status_code == 404
+    r = c.post("/api/tickets/1/reply", json={"message": "Refunded.", "resolve": True}, headers=AGENT)
+    assert r.json() == {"id": 1, "status": "resolved"}
+
+    msgs = c.get("/api/sessions/cust/messages").json()
+    assert (msgs[-1]["role"], msgs[-1]["content"]) == ("agent", "Refunded.")
+    t = c.get("/api/tickets", headers=AGENT).json()[0]
+    assert t["first_reply_at"] and t["resolved_at"]
+    s = c.get("/api/stats", headers=AGENT).json()
+    assert s["avg_first_reply_minutes"] is not None
+    assert s["daily"][0]["total"] == 1 and s["daily"][0]["negative"] == 1
+
+
+def test_suggest_reply_uses_conversation(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    use_fake_llm(monkeypatch, "Billing", "Negative")
+    c.post("/api/chat", json={"session_id": "s", "message": "Charged twice!"})
+    seen = {}
+    monkeypatch.setattr(support, "suggest_reply",
+                        lambda conv, cat, sent: seen.update(conv=conv, cat=cat) or "So sorry, refunding now.")
+    assert c.post("/api/tickets/1/suggest", headers=AGENT).json() == {"draft": "So sorry, refunding now."}
+    assert "Customer: Charged twice!" in seen["conv"] and seen["cat"] == "Billing"
+    assert c.post("/api/tickets/1/suggest").status_code == 401
+
+
+def test_escalation_posts_webhook(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setenv("ESCALATION_WEBHOOK_URL", "https://hooks.example/x")
+    monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: type(
+        "T", (), {"start": lambda self: target()})())
+    monkeypatch.setattr(server.urllib.request, "urlopen",
+                        lambda req, timeout: sent.append(req) or type("R", (), {"close": lambda self: None})())
+    use_fake_llm(monkeypatch, "Billing", "Negative")
+    c.post("/api/chat", json={"session_id": "w", "message": "Awful service"})
+    assert len(sent) == 1 and sent[0].full_url == "https://hooks.example/x"
+    payload = json.loads(sent[0].data)
+    assert "ticket #1" in payload["text"] and "Awful service" not in payload["text"]
+    assert payload["allowed_mentions"] == {"parse": []}
+    assert c.get("/api/integrations", headers=AGENT).json() == {"webhook": True}

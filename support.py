@@ -116,3 +116,15 @@ app_graph = workflow.compile()
 
 def run(query: str, history: str = "") -> State:
     return app_graph.invoke({"query": query, "history": history})
+
+
+def suggest_reply(conversation: str, category: str, sentiment: str) -> str:
+    """Draft a reply for a human agent handling an escalated ticket."""
+    return ask(
+        "You are drafting a reply for a human customer support agent. The customer's issue is {category} "
+        "and their sentiment is {sentiment}. Write a short, warm reply that: acknowledges the frustration "
+        "in one sentence, apologises once without excuses, states a concrete next step or resolution, and "
+        "asks for any missing detail (order number, email, device) only if needed. No placeholders like "
+        "[Name]. Under 120 words.\n\nConversation:\n{conversation}\n\nAgent reply:",
+        category=category or "General", sentiment=sentiment or "Negative", conversation=conversation,
+    )
