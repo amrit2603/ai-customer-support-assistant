@@ -63,6 +63,7 @@ python -m venv .venv && .venv/Scripts/activate   # macOS/Linux: source .venv/bin
 pip install -r requirements.txt
 echo GROQ_API_KEY=your-key > .env
 echo AGENT_TOKEN=pick-a-long-random-string >> .env   # staff password for Tickets/Analytics
+# optional: GROQ_MODEL=openai/gpt-oss-120b (the default; change it if Groq retires the model)
 ```
 
 ### Web app (React frontend + FastAPI)

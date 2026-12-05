@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, sessionId } from '../api'
-import { Badge, DESKS, SENTIMENT_STYLE } from '../ui'
+import { Badge, DESKS, Mascot, SENTIMENT_STYLE } from '../ui'
 
 function Tags({ m }) {
   if (!m.category) return null
@@ -88,7 +88,10 @@ export default function Chat({ initial = '', compact = false }) {
     <div className={`flex flex-col overflow-hidden rounded-3xl border border-black/10 bg-white shadow-xl ${compact ? 'h-[32rem]' : 'h-[calc(100vh-11rem)] min-h-[28rem]'}`}>
       <div className="flex items-center justify-between border-b border-black/10 px-5 py-3">
         <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          <span className="relative">
+            <Mascot className="h-9 w-9" />
+            <span className="absolute bottom-0.5 right-0 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" aria-hidden="true" />
+          </span>
           <span className="font-semibold">Support Assistant</span>
           <span className="text-xs text-neutral-400">replies instantly</span>
         </div>
@@ -99,6 +102,7 @@ export default function Chat({ initial = '', compact = false }) {
       <div className="dots-light flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {messages.length === 0 && !busy && (
           <div className="mx-auto mt-6 max-w-md text-center">
+            <Mascot className="mx-auto mb-2 h-20 w-20" />
             <p className="text-2xl font-bold">How can we help?</p>
             <p className="mt-1 text-sm text-neutral-500">Pick a common question or type your own.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">

@@ -22,11 +22,34 @@ export const DESKS = [
   },
 ]
 
-export function Logo({ className = 'h-10 w-10 text-xl' }) {
+export function Logo({ className = 'h-10 w-10' }) {
+  return <img src="/favicon.svg" alt="" className={`rounded-xl shadow-md ${className}`} />
+}
+
+// Support-bot mascot: friendly face with a headset.
+export function Mascot({ className = 'h-24 w-24', title }) {
   return (
-    <span className={`flex items-center justify-center rounded-xl bg-black shadow-md ${className}`} aria-hidden="true">
-      <span className="bg-[conic-gradient(from_90deg,#ff4d2e,#ffd400,#c6ff3d,#3dd6ff,#8b3dff,#ff4d2e)] bg-clip-text font-black text-transparent">✦</span>
-    </span>
+    <svg viewBox="0 0 120 120" className={className} role={title ? 'img' : undefined} aria-hidden={title ? undefined : true}>
+      {title && <title>{title}</title>}
+      <defs>
+        <linearGradient id="mascot-face" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" /><stop offset="1" stopColor="#e4e4e4" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="60" cy="110" rx="30" ry="5" fill="#000" opacity=".15" />
+      <path d="M22 58a38 38 0 0 1 76 0" fill="none" stroke="#111" strokeWidth="7" strokeLinecap="round" />
+      <rect x="26" y="34" width="68" height="62" rx="22" fill="url(#mascot-face)" stroke="#111" strokeWidth="4" />
+      <rect x="14" y="52" width="14" height="26" rx="7" fill="#8b3dff" stroke="#111" strokeWidth="4" />
+      <rect x="92" y="52" width="14" height="26" rx="7" fill="#8b3dff" stroke="#111" strokeWidth="4" />
+      <path d="M99 78c0 14-10 20-24 20" fill="none" stroke="#111" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="72" cy="98" r="5" fill="#ff4d2e" stroke="#111" strokeWidth="3" />
+      <ellipse cx="47" cy="62" rx="6" ry="8" fill="#111" /><ellipse cx="73" cy="62" rx="6" ry="8" fill="#111" />
+      <circle cx="49" cy="59" r="2" fill="#fff" /><circle cx="75" cy="59" r="2" fill="#fff" />
+      <path d="M50 78q10 9 20 0" fill="none" stroke="#111" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="38" cy="76" r="4" fill="#ff4d2e" opacity=".35" /><circle cx="82" cy="76" r="4" fill="#ff4d2e" opacity=".35" />
+      <path d="M60 34v-9" stroke="#111" strokeWidth="4" strokeLinecap="round" />
+      <circle cx="60" cy="21" r="6" fill="#d8ff3d" stroke="#111" strokeWidth="4" />
+    </svg>
   )
 }
 

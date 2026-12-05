@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { DESKS, Select, RANGE_OPTIONS } from '../ui'
+import { DESKS, Mascot, Select, RANGE_OPTIONS } from '../ui'
 
 // Floating tiles around the hero, like the app-icon tiles in the design.
 const TILES = [
@@ -8,7 +8,7 @@ const TILES = [
   { icon: '🌐', cls: 'left-[4%] top-[40%] h-28 w-28 bg-black text-6xl', delay: '1s' },
   { icon: '⚙️', cls: 'left-[14%] bottom-[6%] h-28 w-28 bg-neutral-200 text-5xl', delay: '2s' },
   { icon: '🧾', cls: 'right-[12%] top-[14%] h-20 w-20 bg-[#8b3dff] text-4xl', delay: '1.5s' },
-  { icon: '💬', cls: 'right-[6%] bottom-[10%] h-36 w-36 bg-[#d8ff3d] text-7xl', delay: '0.5s' },
+  { icon: <Mascot className="h-28 w-28" />, key: 'mascot', cls: 'right-[6%] bottom-[10%] h-36 w-36 bg-[#d8ff3d]', delay: '0.5s' },
 ]
 
 const STEPS = [
@@ -29,7 +29,7 @@ function Hero({ go }) {
   return (
     <section className="dots-light relative overflow-hidden">
       {TILES.map((t) => (
-        <span key={t.icon} aria-hidden="true" style={{ animationDelay: t.delay }}
+        <span key={t.key || t.icon} aria-hidden="true" style={{ animationDelay: t.delay }}
           className={`tile absolute hidden animate-float md:flex ${t.cls}`}>
           {t.icon}
         </span>

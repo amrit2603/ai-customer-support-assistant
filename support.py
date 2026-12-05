@@ -1,4 +1,5 @@
 """LangGraph support pipeline shared by the Streamlit app and the FastAPI server."""
+import os
 import re
 from functools import lru_cache
 from typing import TypedDict
@@ -16,7 +17,8 @@ SENTIMENTS = ["Positive", "Neutral", "Negative"]
 @lru_cache
 def get_llm():
     from langchain_groq import ChatGroq  # imported lazily so tests can run without a key
-    return ChatGroq(model="qwen/qwen3-32b", temperature=0)
+    # qwen/qwen3-32b was shut down by Groq on 2026-07-17; override with GROQ_MODEL when this one retires.
+    return ChatGroq(model=os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"), temperature=0)
 
 
 class State(TypedDict, total=False):
@@ -29,7 +31,7 @@ class State(TypedDict, total=False):
 
 
 def clean(text: str) -> str:
-    # qwen3 prepends <think>...</think> reasoning; drop it.
+    # some models prepend <think>...</think> reasoning; drop it.
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
