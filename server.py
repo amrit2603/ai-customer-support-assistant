@@ -1,4 +1,5 @@
 """REST API for the React frontend: chat, escalation tickets, analytics."""
+import logging
 import os
 import secrets
 import sqlite3
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 import support
 
+log = logging.getLogger(__name__)
 DB_PATH = os.getenv("SUPPORT_DB", "support.db")
 HISTORY_TURNS = 6  # earlier messages fed back to the model per reply
 
@@ -70,8 +72,9 @@ def chat(body: ChatIn):
         )
         try:
             result = support.run(body.message, history)
-        except Exception as e:  # LLM/network failure: tell the client, store nothing
-            raise HTTPException(502, f"AI service error: {e}") from e
+        except Exception as e:  # LLM/network failure: log details server-side, store nothing
+            log.exception("AI pipeline failed")
+            raise HTTPException(502, "AI service temporarily unavailable") from e
 
         meta = (result["category"], result["sentiment"], int(result["escalated"]))
         conn.execute(

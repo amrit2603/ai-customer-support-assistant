@@ -68,7 +68,8 @@ def test_llm_failure_returns_502_and_stores_nothing(tmp_path, monkeypatch):
     def boom():
         raise RuntimeError("no key")
     monkeypatch.setattr(support, "get_llm", boom)
-    assert c.post("/api/chat", json={"session_id": "s3", "message": "hi"}).status_code == 502
+    r = c.post("/api/chat", json={"session_id": "s3", "message": "hi"})
+    assert r.status_code == 502 and "no key" not in r.text  # internals not leaked
     assert c.get("/api/sessions/s3/messages").json() == []
 
 
