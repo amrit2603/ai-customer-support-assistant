@@ -1,3 +1,13 @@
+---
+title: SupportAI
+emoji: 💬
+colorFrom: purple
+colorTo: yellow
+sdk: docker
+app_port: 8000
+pinned: false
+---
+
 # AI Customer Support Assistant
 
 An AI-powered Customer Support Assistant built using Streamlit and Large Language Models (LLMs).  
@@ -92,6 +102,20 @@ docker run -p 8000:8000 -e GROQ_API_KEY=... -e AGENT_TOKEN=... -v supportai-data
 
 The image serves the site and API on `$PORT` (default 8000). Any Docker host works (Render, Railway, Fly.io,
 Hugging Face Spaces); attach a persistent volume at `/data` or tickets and chats are lost on restart.
+
+### Deploy to Hugging Face Spaces
+
+1. Create a new Space at huggingface.co/new-space with **Docker** as the SDK (blank template).
+2. In the Space's **Settings → Variables and secrets**, add the secrets `GROQ_API_KEY` and `AGENT_TOKEN`.
+3. Push this repo to the Space (sign in with a Hugging Face access token that has write access):
+
+```bash
+git remote add space https://huggingface.co/spaces/<your-username>/<space-name>
+git push space HEAD:main
+```
+
+The header at the top of this README tells Spaces to build the Dockerfile and serve port 8000.
+Without Spaces persistent storage (a paid add-on mounted at `/data`), chats and tickets reset when the Space restarts.
 
 ### Streamlit app
 

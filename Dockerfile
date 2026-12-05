@@ -14,6 +14,7 @@ COPY *.py ./
 COPY --from=web /web/dist ./web/dist
 # Mount a persistent volume at /data so tickets and chats survive restarts.
 ENV SUPPORT_DB=/data/support.db
-RUN mkdir -p /data
+# Hugging Face Spaces run the container as uid 1000, so /data must be writable by it.
+RUN mkdir -p /data && chmod 777 /data
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn server:app --host 0.0.0.0 --port ${PORT:-8000}"]
