@@ -1,13 +1,3 @@
----
-title: SupportAI
-emoji: 💬
-colorFrom: purple
-colorTo: yellow
-sdk: docker
-app_port: 8000
-pinned: false
----
-
 # AI Customer Support Assistant
 
 An AI-powered Customer Support Assistant built using Streamlit and Large Language Models (LLMs).  
@@ -100,22 +90,19 @@ docker build -t supportai .
 docker run -p 8000:8000 -e GROQ_API_KEY=... -e AGENT_TOKEN=... -v supportai-data:/data supportai
 ```
 
-The image serves the site and API on `$PORT` (default 8000). Any Docker host works (Render, Railway, Fly.io,
-Hugging Face Spaces); attach a persistent volume at `/data` or tickets and chats are lost on restart.
+The image serves the site and API on `$PORT` (default 8000). Any Docker host works (Render, Railway, Fly.io);
+attach a persistent volume at `/data` or tickets and chats are lost on restart.
 
-### Deploy to Hugging Face Spaces
+### Deploy to Render (free)
 
-1. Create a new Space at huggingface.co/new-space with **Docker** as the SDK (blank template).
-2. In the Space's **Settings → Variables and secrets**, add the secrets `GROQ_API_KEY` and `AGENT_TOKEN`.
-3. Push this repo to the Space (sign in with a Hugging Face access token that has write access):
+1. On render.com, choose **New → Blueprint** and pick this GitHub repo. Render reads `render.yaml`.
+2. Paste your `GROQ_API_KEY` when asked. `AGENT_TOKEN` is generated for you: copy it from the service's
+   **Environment** tab to sign in to the agent dashboard.
+3. Every push to the deployed branch redeploys automatically.
 
-```bash
-git remote add space https://huggingface.co/spaces/<your-username>/<space-name>
-git push space HEAD:main
-```
-
-The header at the top of this README tells Spaces to build the Dockerfile and serve port 8000.
-Without Spaces persistent storage (a paid add-on mounted at `/data`), chats and tickets reset when the Space restarts.
+The free plan sleeps after 15 minutes without visitors (the next visit takes about a minute to wake it) and has no
+persistent disk, so chats and tickets reset on each restart or deploy. Add a Render disk mounted at `/data` on a paid
+plan to keep them.
 
 ### Streamlit app
 
