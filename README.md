@@ -56,12 +56,39 @@ Watch the project demo here:
 
 ## Installation and Setup
 
-### 1. Clone the Repository
+```bash
+git clone https://github.com/amrit2603/ai-customer-support-assistant.git
+cd ai-customer-support-assistant
+python -m venv .venv && .venv/Scripts/activate   # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+echo GROQ_API_KEY=your-key > .env
+echo AGENT_TOKEN=pick-a-long-random-string >> .env   # staff password for Tickets/Analytics
+```
+
+### Web app (React frontend + FastAPI)
 
 ```bash
-git clone https://github.com/yourusername/ai-customer-support-assistant.git
-cd ai-customer-support-assistant
+cd web && npm install && npm run build && cd ..
+uvicorn server:app --port 8000      # open http://localhost:8000
+```
 
-### Run the Application
+For frontend development run `npm run dev` in `web/` (proxies `/api` to port 8000).
+
+The web app adds:
+- **Chat** with multi-turn memory (the last few messages are sent to the model as context)
+- **Tickets**: every escalated query becomes a ticket agents can review and resolve
+- **Analytics**: query volume, escalation rate, category and sentiment breakdown
+
+Data is stored in `support.db` (SQLite).
+
+### Streamlit app
+
 ```bash
 streamlit run app.py
+```
+
+### Tests
+
+```bash
+pytest
+```
