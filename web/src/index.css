@@ -1,3 +1,15 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer components {
+  .dots-light { background-color: #f1f1f1; background-image: radial-gradient(#c9c9c9 1px, transparent 1px); background-size: 18px 18px; }
+  .dots-dark { background-color: #050505; background-image: radial-gradient(#2a2a2a 1px, transparent 1px); background-size: 18px 18px; }
+  .pill { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold transition disabled:opacity-50; }
+  .pill-dark { @apply pill bg-black text-white hover:bg-neutral-800; }
+  .pill-light { @apply pill bg-white text-black hover:bg-neutral-200; }
+  .pill-outline { @apply rounded-full border border-white/70 px-4 py-1.5 font-mono text-xs text-white hover:bg-white hover:text-black; }
+  .tile { @apply flex items-center justify-center rounded-3xl shadow-2xl; }
+}
+
+@media (prefers-reduced-motion: reduce) { .animate-float { animation: none; } }
