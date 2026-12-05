@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#ff4d2e"/><stop offset=".5" stop-color="#d8ff3d"/><stop offset="1" stop-color="#8b3dff"/>
-  </linearGradient></defs>
   <rect width="64" height="64" rx="16" fill="#000"/>
-  <path d="M16 20a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H30l-9 8v-8h1a6 6 0 0 1-6-6z" fill="none" stroke="url(#g)" stroke-width="4" stroke-linejoin="round"/>
-  <circle cx="26" cy="27" r="3" fill="url(#g)"/><circle cx="38" cy="27" r="3" fill="url(#g)"/>
+  <!-- Lucide "headset" icon (ISC licence), scaled into the tile -->
+  <g transform="translate(14 14) scale(1.5)" fill="none" stroke="#d8ff3d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z"/>
+    <path d="M21 16v2a4 4 0 0 1-4 4h-5"/>
+  </g>
 </svg>

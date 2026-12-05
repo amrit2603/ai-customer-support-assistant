@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ArrowRight, Check, Cookie, MessageCircle, X } from 'lucide-react'
 import { api } from './api'
 import { Logo } from './ui'
 import Home from './pages/Home'
@@ -52,7 +53,7 @@ function Footer() {
     e.preventDefault()
     try {
       await api('/subscribe', { method: 'POST', body: JSON.stringify({ email }) })
-      setSub('Subscribed ✓')
+      setSub('Subscribed')
       setEmail('')
     } catch {
       setSub('Please enter a valid email.')
@@ -76,14 +77,16 @@ function Footer() {
           <div className="flex w-60 items-center rounded-full border border-white/70 pl-4 pr-1">
             <input id="newsletter" type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
               placeholder="Email Address" className="w-full bg-transparent py-1.5 placeholder:text-neutral-400 focus:outline-none" />
-            <button aria-label="Subscribe" className="rounded-full px-2 py-1 hover:bg-white hover:text-black">→</button>
+            <button aria-label="Subscribe" className="rounded-full p-1.5 hover:bg-white hover:text-black"><ArrowRight className="h-3.5 w-3.5" /></button>
           </div>
           {sub && <p className="text-neutral-400" role="status">{sub}</p>}
         </form>
 
         <div className="hidden justify-center md:flex" aria-hidden="true">
           <div className="-mb-14 flex flex-col items-center">
-            <span className="animate-float text-8xl drop-shadow-[0_20px_30px_rgba(0,0,0,.8)]">🍪</span>
+            <span className="flex h-24 w-24 animate-float items-center justify-center rounded-3xl bg-[#d8ff3d] text-black shadow-[0_20px_40px_rgba(216,255,61,.25)]">
+              <Cookie className="h-12 w-12" strokeWidth={1.5} />
+            </span>
             <span className="mt-2 h-16 w-32 rounded-t-3xl bg-gradient-to-b from-neutral-800 to-black" />
           </div>
         </div>
@@ -91,7 +94,7 @@ function Footer() {
         <div className="space-y-3">
           <p>COOKIES POLICY</p>
           {cookies ? (
-            <p className="text-neutral-400">PREFERENCES SAVED ✓</p>
+            <p className="flex items-center gap-1 text-neutral-400"><Check className="h-3.5 w-3.5" aria-hidden="true" /> PREFERENCES SAVED</p>
           ) : (
             <div className="flex gap-2">
               <button className="pill-outline" onClick={() => { localStorage.setItem('cookie_consent', 'accepted'); setCookies('accepted') }}>Accept</button>
@@ -119,7 +122,7 @@ function ChatWidget() {
       {open && <div className="w-[min(24rem,calc(100vw-2.5rem))]"><Chat compact /></div>}
       <button onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close chat' : 'Open chat'} aria-expanded={open}
         className="flex h-14 w-14 items-center justify-center rounded-2xl bg-black text-2xl text-white shadow-2xl transition hover:scale-105">
-        {open ? '✕' : '💬'}
+        {open ? <X className="h-6 w-6" /> : <MessageCircle className="h-6 w-6" />}
       </button>
     </div>
   )
@@ -144,6 +147,9 @@ export default function App() {
     setPrefill(text)
     location.hash = path
   }
+
+  // Bare chat for the embeddable widget (see public/widget.js).
+  if (route === '/embed') return <div className="h-screen p-0"><Chat compact /></div>
 
   return (
     <div className="flex min-h-screen flex-col">

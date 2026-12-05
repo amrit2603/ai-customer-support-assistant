@@ -77,10 +77,28 @@ For frontend development run `npm run dev` in `web/` (proxies `/api` to port 800
 
 The website includes:
 - **Landing page**: hero, live Support Desk counters (Day / Week / Month / All), how it works, FAQ
-- **Chat** (full page and a floating widget) with conversation memory, quick-start questions and 👍/👎 ratings
-- **Agent dashboard** (needs `AGENT_TOKEN`): escalated tickets to review and resolve, and analytics with
-  escalation rate, customer satisfaction from ratings, and category/sentiment breakdowns
+- **Chat** (full page and a floating widget) with conversation memory, formatted answers (bold, lists),
+  quick-start questions and thumbs up/down ratings. Escalated chats show human replies live.
+- **Agent Desk** (needs `AGENT_TOKEN`):
+  - **Tickets**: waiting time with an overdue flag after 30 minutes, the full conversation, a reply box with
+    **Draft with AI** (an empathetic reply drafted from the conversation), **Send** / **Send & resolve**, and a
+    step-by-step guide for handling upset customers in each desk
+  - **Analytics**: queries per day for 14 days split by sentiment, escalation rate, satisfaction from ratings,
+    average time to first human reply, category and sentiment breakdowns
+  - **Integrations**: a copy-paste chat widget for any website, and Slack/Discord escalation alerts
 - **Mailing list** signup and a cookie notice in the footer
+- Icons from [Lucide](https://lucide.dev) (ISC licence). Put an illustration at `web/public/hero.png` to fill
+  the large hero tile.
+
+**Optional settings**
+- `ESCALATION_WEBHOOK_URL`: a Slack or Discord incoming-webhook URL; every escalation posts there.
+- `GROQ_MODEL`: override the model (default `openai/gpt-oss-120b`).
+
+**Embed the chat on another site** (for example your portfolio):
+
+```html
+<script src="https://support.amritkumar.dev/widget.js" defer></script>
+```
 
 Data is stored in `support.db` (SQLite).
 

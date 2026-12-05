@@ -1,9 +1,90 @@
 import { useEffect, useState } from 'react'
+import { CircleCheck, Clock, Code, Copy, LifeBuoy, LogOut, Send, Sparkles, Webhook } from 'lucide-react'
 import { api } from '../api'
 import { Badge, RANGE_OPTIONS, SENTIMENT_STYLE, Select } from '../ui'
 import { Conversation } from './Chat'
 
 const card = 'rounded-3xl border border-black/10 bg-white shadow-sm'
+const SLA_MINUTES = 30 // tickets waiting longer than this are flagged
+
+// How a human should handle an upset customer, per desk.
+const PLAYBOOK = {
+  Billing: ['Acknowledge the charge problem and apologise once.', 'Confirm the order or invoice number before promising anything.', 'State the fix and its timeline (for example a refund in 5–7 business days).', 'Offer a goodwill gesture if they were charged twice.'],
+  Technical: ['Acknowledge the impact on their day or work.', 'Ask for the device, app version and exact error.', 'Give one concrete step to try now, not a list of ten.', 'Promise a follow-up time if it needs engineering.'],
+  General: ['Thank them for flagging it and apologise for the experience.', 'Restate their issue in one line so they feel heard.', 'Give a clear answer or an owner and a time.', 'Close by asking if anything else is blocking them.'],
+}
+
+// SQLite timestamps are UTC "YYYY-MM-DD HH:MM:SS".
+const minutesSince = (ts) => (Date.now() - new Date(ts.replace(' ', 'T') + 'Z')) / 60000
+const fmtMinutes = (m) => (m < 60 ? `${Math.round(m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`)
+
+function Waiting({ t }) {
+  if (t.status !== 'open') return null
+  const m = minutesSince(t.created_at)
+  const late = !t.first_reply_at && m > SLA_MINUTES
+  return (
+    <span className={`flex items-center gap-1 text-xs ${late ? 'font-semibold text-rose-600' : 'text-neutral-500'}`}>
+      <Clock className="h-3 w-3" aria-hidden="true" />
+      {t.first_reply_at ? 'replied' : `waiting ${fmtMinutes(m)}`}{late && ' · overdue'}
+    </span>
+  )
+}
+
+function ReplyBox({ ticket, onSent }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+
+  async function draft() {
+    setBusy('draft'); setError('')
+    try { setText((await api(`/tickets/${ticket.id}/suggest`, { method: 'POST' })).draft) } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+  async function send(resolve) {
+    setBusy('send'); setError('')
+    try {
+      await api(`/tickets/${ticket.id}/reply`, { method: 'POST', body: JSON.stringify({ message: text, resolve }) })
+      setText('')
+      onSent(resolve)
+    } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+
+  return (
+    <div className="mt-4 rounded-2xl border border-black/10 bg-neutral-50 p-3">
+      <label htmlFor="reply" className="mb-1 block text-sm font-medium">Reply to customer</label>
+      <textarea id="reply" rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000}
+        placeholder="Write a reply, or let AI draft one for you to edit…"
+        className="w-full resize-y rounded-xl border border-black/15 bg-white px-3 py-2 text-sm focus:border-black focus:outline-none" />
+      {error && <p className="mt-1 text-sm text-rose-700" role="alert">{error}</p>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button onClick={draft} disabled={!!busy} className="pill border border-black/15 bg-white py-2 hover:bg-neutral-100">
+          <Sparkles className="h-4 w-4" aria-hidden="true" /> {busy === 'draft' ? 'Drafting…' : 'Draft with AI'}
+        </button>
+        <button onClick={() => send(false)} disabled={!!busy || !text.trim()} className="pill-dark py-2">
+          <Send className="h-4 w-4" aria-hidden="true" /> Send
+        </button>
+        <button onClick={() => send(true)} disabled={!!busy || !text.trim()} className="pill bg-emerald-600 py-2 text-white hover:bg-emerald-700">
+          <CircleCheck className="h-4 w-4" aria-hidden="true" /> Send & resolve
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function Playbook({ ticket }) {
+  if (ticket.sentiment !== 'Negative') return null
+  return (
+    <aside className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+        <LifeBuoy className="h-4 w-4" aria-hidden="true" /> Handling an upset {ticket.category?.toLowerCase()} customer
+      </h3>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-amber-900">
+        {(PLAYBOOK[ticket.category] || PLAYBOOK.General).map((step) => <li key={step}>{step}</li>)}
+      </ol>
+    </aside>
+  )
+}
 
 function Tickets() {
   const [status, setStatus] = useState('open')
@@ -13,10 +94,9 @@ function Tickets() {
   const [error, setError] = useState('')
 
   const load = () => api(`/tickets${status ? `?status=${status}` : ''}`).then(setTickets).catch((e) => setError(e.message))
+  const loadThread = (id) => api(`/tickets/${id}/messages`).then(setThread).catch((e) => setError(e.message))
   useEffect(() => { load() }, [status])
-  useEffect(() => {
-    if (selected) api(`/tickets/${selected.id}/messages`).then(setThread).catch((e) => setError(e.message))
-  }, [selected?.id])
+  useEffect(() => { if (selected) loadThread(selected.id) }, [selected?.id])
 
   async function setTicketStatus(t, next) {
     try {
@@ -45,7 +125,8 @@ function Tickets() {
               <button onClick={() => setSelected(t)}
                 className={`w-full p-3 text-left hover:bg-neutral-50 ${selected?.id === t.id ? 'bg-neutral-100' : ''}`}>
                 <div className="flex items-center justify-between text-xs text-neutral-500">
-                  <span>#{t.id} · {t.created_at}</span>
+                  <span>#{t.id}</span>
+                  <Waiting t={t} />
                   <Badge className={t.status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}>{t.status}</Badge>
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm">{t.query}</p>
@@ -57,19 +138,70 @@ function Tickets() {
       </div>
       <div className={`${card} p-5`}>
         {!selected ? (
-          <p className="mt-16 text-center text-neutral-400">Select a ticket to see the conversation.</p>
+          <p className="mt-16 text-center text-neutral-400">Select a ticket to see the conversation and reply.</p>
         ) : (
           <>
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-bold">Ticket #{selected.id}</h2>
-              <button onClick={() => setTicketStatus(selected, selected.status === 'open' ? 'resolved' : 'open')} className="pill-dark py-2">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold">Ticket #{selected.id}</h2>
+                <p className="text-xs text-neutral-500">Opened {selected.created_at} UTC</p>
+              </div>
+              <button onClick={() => setTicketStatus(selected, selected.status === 'open' ? 'resolved' : 'open')}
+                className="pill border border-black/15 py-2 hover:bg-neutral-100">
                 {selected.status === 'open' ? 'Mark resolved' : 'Reopen'}
               </button>
             </div>
-            <div className="space-y-3"><Conversation messages={thread} /></div>
+            <div className="max-h-[22rem] space-y-3 overflow-y-auto rounded-2xl bg-neutral-50 p-3"><Conversation messages={thread} /></div>
+            <Playbook ticket={selected} />
+            <ReplyBox ticket={selected} onSent={(resolved) => {
+              loadThread(selected.id)
+              setSelected({ ...selected, status: resolved ? 'resolved' : selected.status, first_reply_at: selected.first_reply_at || 'now' })
+              load()
+            }} />
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+const SENTIMENT_COLORS = { positive: '#10b981', neutral: '#a3a3a3', negative: '#f43f5e' }
+
+// Stacked bars: daily query volume over the last 14 days, split by sentiment.
+function DailyChart({ daily }) {
+  const days = [...Array(14)].map((_, i) => {
+    const d = new Date(Date.now() - (13 - i) * 86400000).toISOString().slice(0, 10)
+    return daily.find((r) => r.day === d) || { day: d, total: 0, positive: 0, neutral: 0, negative: 0 }
+  })
+  const max = Math.max(1, ...days.map((d) => d.total))
+  const W = 560, H = 180, bw = W / 14
+  return (
+    <div className={`${card} p-5`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Queries per day · last 14 days</h3>
+        <div className="flex gap-3 text-xs text-neutral-500">
+          {Object.entries(SENTIMENT_COLORS).map(([k, c]) => (
+            <span key={k} className="flex items-center gap-1 capitalize"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: c }} />{k}</span>
+          ))}
+        </div>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H + 20}`} className="w-full" role="img" aria-label="Daily query volume by sentiment, last 14 days">
+        <line x1="0" x2={W} y1={H} y2={H} stroke="#e5e5e5" />
+        {days.map((d, i) => {
+          let y = H
+          return (
+            <g key={d.day}>
+              <title>{`${d.day}: ${d.total} queries (${d.positive} positive, ${d.neutral} neutral, ${d.negative} negative)`}</title>
+              {['positive', 'neutral', 'negative'].map((k) => {
+                const h = (d[k] / max) * (H - 10)
+                y -= h
+                return h > 0 && <rect key={k} x={i * bw + 6} y={y} width={bw - 12} height={h} fill={SENTIMENT_COLORS[k]} rx="2" />
+              })}
+              {i % 2 === 1 && <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle" fontSize="10" fill="#737373">{d.day.slice(5)}</text>}
+            </g>
+          )
+        })}
+      </svg>
     </div>
   )
 }
@@ -103,23 +235,60 @@ function Analytics() {
   return (
     <div className="space-y-4">
       <Select label="Time range" value={range} onChange={setRange} options={RANGE_OPTIONS} />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {[
           ['Queries handled', s.total],
           ['Escalation rate', `${rate}%`],
           ['Satisfaction', s.csat == null ? '—' : `${s.csat}%`, `${s.rated} rated`],
+          ['Avg. first reply', s.avg_first_reply_minutes == null ? '—' : fmtMinutes(s.avg_first_reply_minutes), 'by a human, all time'],
           ['Open tickets', s.open_tickets, 'all time'],
         ].map(([label, value, note]) => (
           <div key={label} className={`${card} p-5`}>
             <p className="text-sm text-neutral-500">{label}</p>
-            <p className="text-4xl font-extrabold tracking-tight">{value}</p>
+            <p className="text-3xl font-extrabold tracking-tight">{value}</p>
             {note && <p className="text-xs text-neutral-400">{note}</p>}
           </div>
         ))}
       </div>
+      <DailyChart daily={s.daily} />
       <div className="grid gap-4 md:grid-cols-2">
         <Bars title="By category" data={s.by_category} styles={{ Technical: 'bg-[#ff4d2e]', Billing: 'bg-[#8b3dff]', General: 'bg-black' }} />
         <Bars title="By sentiment" data={s.by_sentiment} styles={{ Positive: 'bg-emerald-500', Neutral: 'bg-neutral-400', Negative: 'bg-rose-500' }} />
+      </div>
+    </div>
+  )
+}
+
+function Integrations() {
+  const [info, setInfo] = useState(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => { api('/integrations').then(setInfo).catch(() => setInfo({ webhook: false })) }, [])
+  const snippet = `<script src="${location.origin}/widget.js" defer></script>`
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Code className="h-4 w-4" aria-hidden="true" /> Chat widget for any website</h3>
+        <p className="mt-1 text-sm text-neutral-500">Paste this before <code>&lt;/body&gt;</code> on your portfolio or any site to add a floating support chat.</p>
+        <pre className="mt-3 overflow-x-auto rounded-xl bg-black p-3 text-xs text-[#d8ff3d]">{snippet}</pre>
+        <button onClick={() => navigator.clipboard.writeText(snippet).then(() => setCopied(true))} className="pill-dark mt-3 py-2">
+          <Copy className="h-4 w-4" aria-hidden="true" /> {copied ? 'Copied' : 'Copy snippet'}
+        </button>
+      </div>
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Webhook className="h-4 w-4" aria-hidden="true" /> Escalation alerts (Slack / Discord)</h3>
+        <p className="mt-1 text-sm text-neutral-500">Every escalated chat posts a message to your team channel, so nobody has to watch this page.</p>
+        <p className="mt-3 text-sm">
+          Status:{' '}
+          {info == null ? '…' : info.webhook
+            ? <span className="font-semibold text-emerald-700">Connected</span>
+            : <span className="font-semibold text-neutral-500">Not connected</span>}
+        </p>
+        {info && !info.webhook && (
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-neutral-600">
+            <li>Create an incoming webhook in Slack (Apps → Incoming Webhooks) or Discord (Channel settings → Integrations → Webhooks).</li>
+            <li>In Render, add an environment variable <code>ESCALATION_WEBHOOK_URL</code> with that URL.</li>
+          </ol>
+        )}
       </div>
     </div>
   )
@@ -140,6 +309,8 @@ function SignIn({ onToken, rejected }) {
   )
 }
 
+const TABS = { Tickets, Analytics, Integrations }
+
 export default function Agent() {
   const [token, setToken] = useState(() => localStorage.getItem('agent_token'))
   const [rejected, setRejected] = useState(false)
@@ -153,20 +324,23 @@ export default function Agent() {
   if (!token) {
     return <SignIn rejected={rejected} onToken={(t) => { localStorage.setItem('agent_token', t); setToken(t) }} />
   }
+  const Page = TABS[tab]
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-3xl font-extrabold tracking-tight">Agent Dashboard</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight">Agent Desk</h1>
         <div className="flex items-center gap-1 rounded-xl bg-white p-1 shadow-sm">
-          {['Tickets', 'Analytics'].map((t) => (
+          {Object.keys(TABS).map((t) => (
             <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? 'page' : undefined}
               className={`rounded-lg px-4 py-1.5 text-sm font-medium ${tab === t ? 'bg-black text-white' : 'hover:bg-neutral-100'}`}>{t}</button>
           ))}
           <button onClick={() => { localStorage.removeItem('agent_token'); setRejected(false); setToken(null) }}
-            className="rounded-lg px-3 py-1.5 text-sm text-neutral-500 hover:bg-neutral-100">Sign out</button>
+            className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm text-neutral-500 hover:bg-neutral-100">
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Sign out
+          </button>
         </div>
       </div>
-      {tab === 'Tickets' ? <Tickets /> : <Analytics />}
+      <Page />
     </div>
   )
 }
