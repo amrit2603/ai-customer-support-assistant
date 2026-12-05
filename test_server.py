@@ -118,3 +118,19 @@ def test_public_stats_are_counts_only(tmp_path, monkeypatch):
     use_fake_llm(monkeypatch, "Billing", "Neutral", "Sure.")
     c.post("/api/chat", json={"session_id": "p", "message": "invoice please"})
     assert c.get("/api/public-stats?range=week").json() == {"total": 1, "by_category": {"Billing": 1}}
+
+
+def test_keep_alive_starts_only_on_render(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(server.threading, "Thread", lambda target, args, daemon: type(
+        "T", (), {"start": lambda self: started.append(args)})())
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    server.start_keep_alive()
+    assert started == []
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://x.onrender.com/")
+    server.start_keep_alive()
+    assert started == [("https://x.onrender.com",)]
+    monkeypatch.setenv("KEEP_ALIVE", "0")
+    server.start_keep_alive()
+    assert len(started) == 1
+    assert client(tmp_path, monkeypatch).get("/api/health").json() == {"ok": True}

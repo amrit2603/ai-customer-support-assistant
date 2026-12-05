@@ -4,6 +4,9 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
+import time
+import urllib.request
 from pathlib import Path
 from typing import Literal
 
@@ -44,6 +47,30 @@ def db() -> sqlite3.Connection:
 
 
 app = FastAPI(title="AI Customer Support API")
+KEEP_ALIVE_SECONDS = 10 * 60  # Render's free plan sleeps after 15 idle minutes
+
+
+def keep_alive(url: str):
+    # shortcut: self-ping only keeps Render awake while the process runs; a crash or deploy still restarts it.
+    while True:
+        time.sleep(KEEP_ALIVE_SECONDS)
+        try:
+            urllib.request.urlopen(f"{url}/api/health", timeout=30).close()
+        except Exception:
+            log.warning("keep-alive ping failed", exc_info=True)
+
+
+@app.on_event("startup")
+def start_keep_alive():
+    # Render sets RENDER_EXTERNAL_URL to the public address; set KEEP_ALIVE=0 to turn this off.
+    url = os.getenv("RENDER_EXTERNAL_URL")
+    if url and os.getenv("KEEP_ALIVE", "1") != "0":
+        threading.Thread(target=keep_alive, args=(url.rstrip("/"),), daemon=True).start()
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
 
 
 def require_agent(creds: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):

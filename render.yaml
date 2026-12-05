@@ -4,7 +4,7 @@ services:
     name: supportai
     runtime: docker
     plan: free
-    healthCheckPath: /api/public-stats
+    healthCheckPath: /api/health
     envVars:
       - key: GROQ_API_KEY
         sync: false        # Render asks you for it when you create the Blueprint
