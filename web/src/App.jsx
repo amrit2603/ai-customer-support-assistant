@@ -1,293 +1,164 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from './api'
+import { Logo } from './ui'
+import Home from './pages/Home'
+import Chat from './pages/Chat'
+import Agent from './pages/Agent'
 
-async function api(path, options) {
-  const res = await fetch(`/api${path}`, {
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('agent_token') || ''}` },
-    ...options,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (res.status === 401) {
-    localStorage.removeItem('agent_token')
-    window.dispatchEvent(new Event('agent-logout'))
-  }
-  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`)
-  return data
+const REPO = 'https://github.com/amrit2603/ai-customer-support-assistant'
+
+// Hash routing: "#/chat" is a page; any other hash ("#faq") is a section on the home page.
+function readRoute() {
+  const h = location.hash.slice(1)
+  return h.startsWith('/') ? h : '/'
 }
 
-const SENTIMENT_STYLE = {
-  Positive: 'bg-emerald-100 text-emerald-800',
-  Neutral: 'bg-slate-200 text-slate-700',
-  Negative: 'bg-rose-100 text-rose-800',
-}
-
-function Badge({ children, className = 'bg-indigo-100 text-indigo-800' }) {
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${className}`}>{children}</span>
-}
-
-function Tags({ m }) {
-  if (!m.category) return null
+function Nav({ route, go }) {
+  const links = [['/', 'Home'], ['/chat', 'Chat'], ['#how', 'How it works'], ['#faq', 'FAQ']]
   return (
-    <div className="mt-1 flex justify-end gap-1">
-      <Badge>{m.category}</Badge>
-      <Badge className={SENTIMENT_STYLE[m.sentiment]}>{m.sentiment}</Badge>
-      {!!m.escalated && <Badge className="bg-amber-100 text-amber-800">Escalated</Badge>}
-    </div>
+    <header className="sticky top-0 z-30 border-b border-black/5 bg-[#f1f1f1]/85 backdrop-blur">
+      <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4" aria-label="Main">
+        <div className="flex items-center gap-6">
+          <a href="#/" aria-label="SupportAI home" className="flex items-center gap-2">
+            <Logo /><span className="hidden font-extrabold tracking-tight sm:inline">SupportAI</span>
+          </a>
+          <ul className="flex gap-1 text-sm font-medium">
+            {links.map(([to, label]) => {
+              const active = to === route
+              return (
+                <li key={to}>
+                  <a href={to.startsWith('#') ? to : `#${to}`} aria-current={active ? 'page' : undefined}
+                    className={`rounded-lg px-2.5 py-1.5 ${active ? 'text-[#2f3cff]' : 'hover:bg-black/5'} ${to.startsWith('#') ? 'hidden md:inline' : ''}`}>
+                    {label}
+                  </a>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+        <button onClick={() => go('/agent')} className="pill-dark">Agent Login</button>
+      </nav>
+    </header>
   )
 }
 
-function Conversation({ messages }) {
-  return messages.map((m, i) => (
-    <div key={i} className={m.role === 'user' ? 'ml-auto max-w-[80%]' : 'mr-auto max-w-[80%]'}>
-      <div
-        className={`whitespace-pre-wrap rounded-2xl px-4 py-2 ${
-          m.role === 'user' ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white'
-        }`}
-      >
-        {m.content}
-      </div>
-      {m.role === 'user' && <Tags m={m} />}
-    </div>
-  ))
-}
+function Footer() {
+  const [email, setEmail] = useState('')
+  const [sub, setSub] = useState('')
+  const [cookies, setCookies] = useState(() => localStorage.getItem('cookie_consent'))
+  const [more, setMore] = useState(false)
 
-function newSessionId() {
-  const id = crypto.randomUUID()
-  localStorage.setItem('session_id', id)
-  return id
-}
-
-function Chat() {
-  const [sessionId, setSessionId] = useState(() => localStorage.getItem('session_id') || newSessionId())
-  const [messages, setMessages] = useState([])
-  const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const bottom = useRef(null)
-
-  useEffect(() => {
-    api(`/sessions/${sessionId}/messages`).then(setMessages).catch((e) => setError(e.message))
-  }, [sessionId])
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, busy])
-
-  async function send(e) {
+  async function subscribe(e) {
     e.preventDefault()
-    const text = input.trim()
-    if (!text || busy) return
-    setInput('')
-    setError('')
-    setBusy(true)
-    setMessages((m) => [...m, { role: 'user', content: text }])
     try {
-      const r = await api('/chat', { method: 'POST', body: JSON.stringify({ session_id: sessionId, message: text }) })
-      setMessages((m) => [
-        ...m.slice(0, -1),
-        { role: 'user', content: text, category: r.category, sentiment: r.sentiment, escalated: r.escalated },
-        { role: 'assistant', content: r.ticket_id ? `${r.response}\n\nTicket #${r.ticket_id}` : r.response },
-      ])
-    } catch (err) {
-      setMessages((m) => m.slice(0, -1))
-      setInput(text)
-      setError(err.message)
-    } finally {
-      setBusy(false)
+      await api('/subscribe', { method: 'POST', body: JSON.stringify({ email }) })
+      setSub('Subscribed ✓')
+      setEmail('')
+    } catch {
+      setSub('Please enter a valid email.')
     }
   }
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] flex-col rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2 text-sm text-slate-500">
-        <span>Conversation</span>
-        <button onClick={() => { setMessages([]); setSessionId(newSessionId()) }} className="rounded px-2 py-1 hover:bg-slate-100">
-          New conversation
-        </button>
-      </div>
-      <div className="flex-1 space-y-3 overflow-y-auto bg-slate-50 p-4">
-        {messages.length === 0 && !busy && (
-          <p className="mt-16 text-center text-slate-400">Ask a question about billing, a technical issue, or anything else.</p>
-        )}
-        <Conversation messages={messages} />
-        {busy && <div className="text-sm text-slate-400">Agent is typing…</div>}
-        <div ref={bottom} />
-      </div>
-      {error && <div className="border-t border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-700">{error}</div>}
-      <form onSubmit={send} className="flex gap-2 border-t border-slate-200 p-3">
-        <label htmlFor="msg" className="sr-only">Message</label>
-        <input
-          id="msg"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Type your message…"
-          maxLength={4000}
-          className="flex-1 rounded-lg border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none"
-        />
-        <button disabled={busy || !input.trim()} className="rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white disabled:opacity-50">
-          Send
-        </button>
-      </form>
-    </div>
-  )
-}
-
-function Tickets() {
-  const [status, setStatus] = useState('open')
-  const [tickets, setTickets] = useState([])
-  const [selected, setSelected] = useState(null)
-  const [thread, setThread] = useState([])
-  const [error, setError] = useState('')
-
-  const load = () => api(`/tickets${status ? `?status=${status}` : ''}`).then(setTickets).catch((e) => setError(e.message))
-  useEffect(() => { load() }, [status])
-  useEffect(() => {
-    if (selected) api(`/tickets/${selected.id}/messages`).then(setThread).catch((e) => setError(e.message))
-  }, [selected])
-
-  async function setTicketStatus(t, next) {
-    try {
-      await api(`/tickets/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) })
-      setSelected({ ...t, status: next })
-      load()
-    } catch (e) {
-      setError(e.message)
-    }
-  }
-
-  return (
-    <div className="grid gap-4 md:grid-cols-[22rem_1fr]">
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex gap-1 border-b border-slate-200 p-2 text-sm">
-          {[['open', 'Open'], ['resolved', 'Resolved'], ['', 'All']].map(([v, label]) => (
-            <button key={label} onClick={() => setStatus(v)} className={`rounded px-3 py-1 ${status === v ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100'}`}>
-              {label}
-            </button>
-          ))}
+    <footer className="dots-dark relative overflow-hidden border-t border-white/10 font-mono text-xs text-white">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 select-none text-center text-[9rem] font-black leading-none tracking-tighter text-white/[0.04] md:text-[14rem]">
+        SUPPORT
+      </span>
+      <div className="relative mx-auto grid max-w-6xl gap-10 px-6 py-14 md:grid-cols-[1fr_1fr_auto_1fr]">
+        <div className="space-y-4">
+          <p>©{new Date().getFullYear()} SUPPORTAI</p>
+          <p className="text-neutral-400">BUILT WITH LANGGRAPH + GROQ</p>
+          <a href={REPO} className="inline-block underline-offset-4 hover:underline">VIEW SOURCE ↗</a>
         </div>
-        {error && <p className="p-3 text-sm text-rose-700">{error}</p>}
-        {tickets.length === 0 && <p className="p-6 text-center text-sm text-slate-400">No tickets.</p>}
-        <ul className="divide-y divide-slate-100">
-          {tickets.map((t) => (
-            <li key={t.id}>
-              <button onClick={() => setSelected(t)} className={`w-full p-3 text-left hover:bg-slate-50 ${selected?.id === t.id ? 'bg-indigo-50' : ''}`}>
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>#{t.id} · {t.created_at}</span>
-                  <Badge className={t.status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}>{t.status}</Badge>
-                </div>
-                <p className="mt-1 line-clamp-2 text-sm">{t.query}</p>
-                <div className="mt-1 flex gap-1"><Badge>{t.category}</Badge><Badge className={SENTIMENT_STYLE[t.sentiment]}>{t.sentiment}</Badge></div>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        {!selected ? (
-          <p className="mt-16 text-center text-slate-400">Select a ticket to see the conversation.</p>
-        ) : (
-          <>
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-semibold">Ticket #{selected.id}</h2>
-              <button
-                onClick={() => setTicketStatus(selected, selected.status === 'open' ? 'resolved' : 'open')}
-                className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50"
-              >
-                {selected.status === 'open' ? 'Mark resolved' : 'Reopen'}
-              </button>
+
+        <form onSubmit={subscribe} className="space-y-3">
+          <label htmlFor="newsletter" className="block">MAILING LIST</label>
+          <div className="flex w-60 items-center rounded-full border border-white/70 pl-4 pr-1">
+            <input id="newsletter" type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email Address" className="w-full bg-transparent py-1.5 placeholder:text-neutral-400 focus:outline-none" />
+            <button aria-label="Subscribe" className="rounded-full px-2 py-1 hover:bg-white hover:text-black">→</button>
+          </div>
+          {sub && <p className="text-neutral-400" role="status">{sub}</p>}
+        </form>
+
+        <div className="hidden justify-center md:flex" aria-hidden="true">
+          <div className="-mb-14 flex flex-col items-center">
+            <span className="animate-float text-8xl drop-shadow-[0_20px_30px_rgba(0,0,0,.8)]">🍪</span>
+            <span className="mt-2 h-16 w-32 rounded-t-3xl bg-gradient-to-b from-neutral-800 to-black" />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <p>COOKIES POLICY</p>
+          {cookies ? (
+            <p className="text-neutral-400">PREFERENCES SAVED ✓</p>
+          ) : (
+            <div className="flex gap-2">
+              <button className="pill-outline" onClick={() => { localStorage.setItem('cookie_consent', 'accepted'); setCookies('accepted') }}>Accept</button>
+              <button className="pill-outline" onClick={() => setMore((m) => !m)} aria-expanded={more}>Find out more</button>
             </div>
-            <div className="space-y-3"><Conversation messages={thread} /></div>
-          </>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function Bars({ title, data, styles = {} }) {
-  const max = Math.max(1, ...Object.values(data))
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-3 font-semibold">{title}</h3>
-      {Object.keys(data).length === 0 && <p className="text-sm text-slate-400">No data yet.</p>}
-      {Object.entries(data).map(([k, v]) => (
-        <div key={k} className="mb-2">
-          <div className="flex justify-between text-sm"><span>{k}</span><span className="text-slate-500">{v}</span></div>
-          <div className="h-2 rounded bg-slate-100">
-            <div className={`h-2 rounded ${styles[k] || 'bg-indigo-500'}`} style={{ width: `${(v / max) * 100}%` }} />
-          </div>
+          )}
+          {more && !cookies && (
+            <p className="max-w-xs leading-relaxed text-neutral-400">
+              No tracking cookies. We keep your chat session ID and preferences in your browser so conversations survive a reload.
+            </p>
+          )}
+          <a href={REPO} aria-label="GitHub" className="inline-block pt-2 hover:opacity-70">
+            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.4c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z" /></svg>
+          </a>
         </div>
-      ))}
+      </div>
+    </footer>
+  )
+}
+
+function ChatWidget() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3">
+      {open && <div className="w-[min(24rem,calc(100vw-2.5rem))]"><Chat compact /></div>}
+      <button onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close chat' : 'Open chat'} aria-expanded={open}
+        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-black text-2xl text-white shadow-2xl transition hover:scale-105">
+        {open ? '✕' : '💬'}
+      </button>
     </div>
   )
 }
-
-function Analytics() {
-  const [s, setS] = useState(null)
-  const [error, setError] = useState('')
-  useEffect(() => { api('/stats').then(setS).catch((e) => setError(e.message)) }, [])
-  if (error) return <p className="text-rose-700">{error}</p>
-  if (!s) return <p className="text-slate-400">Loading…</p>
-  const rate = s.total ? Math.round((s.escalated / s.total) * 100) : 0
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[['Queries handled', s.total], ['Escalation rate', `${rate}%`], ['Open tickets', s.open_tickets]].map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-sm text-slate-500">{label}</p>
-            <p className="text-3xl font-semibold">{value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Bars title="By category" data={s.by_category} />
-        <Bars title="By sentiment" data={s.by_sentiment} styles={{ Positive: 'bg-emerald-500', Neutral: 'bg-slate-400', Negative: 'bg-rose-500' }} />
-      </div>
-    </div>
-  )
-}
-
-// Tickets and Analytics are staff-only: the server checks the token (AGENT_TOKEN).
-function AgentGate({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('agent_token'))
-  const [input, setInput] = useState('')
-  const [rejected, setRejected] = useState(false)
-  useEffect(() => {
-    const out = () => { setToken(null); setInput(''); setRejected(true) }
-    window.addEventListener('agent-logout', out)
-    return () => window.removeEventListener('agent-logout', out)
-  }, [])
-  if (token) return children
-  return (
-    <form
-      onSubmit={(e) => { e.preventDefault(); localStorage.setItem('agent_token', input); setToken(input) }}
-      className="mx-auto mt-16 max-w-sm space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-    >
-      <h2 className="font-semibold">Agent sign-in</h2>
-      <label htmlFor="token" className="block text-sm text-slate-500">Agent token</label>
-      <input id="token" type="password" value={input} onChange={(e) => setInput(e.target.value)}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none" />
-      {rejected && <p className="text-sm text-rose-700">Invalid agent token.</p>}
-      <button disabled={!input} className="w-full rounded-lg bg-indigo-600 py-2 font-medium text-white disabled:opacity-50">Continue</button>
-    </form>
-  )
-}
-
-const TABS = { Chat, Tickets: () => <AgentGate><Tickets /></AgentGate>, Analytics: () => <AgentGate><Analytics /></AgentGate> }
 
 export default function App() {
-  const [tab, setTab] = useState('Chat')
-  const Page = TABS[tab]
+  const [route, setRoute] = useState(readRoute)
+  const [prefill, setPrefill] = useState('')
+
+  useEffect(() => {
+    const onHash = () => {
+      setRoute(readRoute())
+      const id = location.hash.slice(1)
+      if (id && !id.startsWith('/')) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }))
+      else window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+
+  function go(path, text = '') {
+    setPrefill(text)
+    location.hash = path
+  }
+
   return (
-    <div className="mx-auto max-w-5xl p-4">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold">AI Customer Support</h1>
-        <nav className="flex gap-1 rounded-lg bg-white p-1 shadow-sm">
-          {Object.keys(TABS).map((t) => (
-            <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? 'page' : undefined}
-              className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-indigo-600 text-white' : 'hover:bg-slate-100'}`}>
-              {t}
-            </button>
-          ))}
-        </nav>
-      </header>
-      <Page />
+    <div className="flex min-h-screen flex-col">
+      <Nav route={route} go={go} />
+      <main className="flex-1">
+        {route === '/chat' ? (
+          <div className="dots-light px-4 py-8"><div className="mx-auto max-w-3xl"><Chat key={prefill} initial={prefill} /></div></div>
+        ) : route === '/agent' ? (
+          <div className="dots-light min-h-[70vh] px-4 py-8"><div className="mx-auto max-w-6xl"><Agent /></div></div>
+        ) : (
+          <Home go={go} />
+        )}
+      </main>
+      <Footer />
+      {route === '/' && <ChatWidget />}
     </div>
   )
 }

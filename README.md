@@ -74,12 +74,35 @@ uvicorn server:app --port 8000      # open http://localhost:8000
 
 For frontend development run `npm run dev` in `web/` (proxies `/api` to port 8000).
 
-The web app adds:
-- **Chat** with multi-turn memory (the last few messages are sent to the model as context)
-- **Tickets**: every escalated query becomes a ticket agents can review and resolve
-- **Analytics**: query volume, escalation rate, category and sentiment breakdown
+The website includes:
+- **Landing page**: hero, live Support Desk counters (Day / Week / Month / All), how it works, FAQ
+- **Chat** (full page and a floating widget) with conversation memory, quick-start questions and 👍/👎 ratings
+- **Agent dashboard** (needs `AGENT_TOKEN`): escalated tickets to review and resolve, and analytics with
+  escalation rate, customer satisfaction from ratings, and category/sentiment breakdowns
+- **Mailing list** signup and a cookie notice in the footer
 
 Data is stored in `support.db` (SQLite).
+
+### Deploy with Docker
+
+```bash
+docker build -t supportai .
+docker run -p 8000:8000 -e GROQ_API_KEY=... -e AGENT_TOKEN=... -v supportai-data:/data supportai
+```
+
+The image serves the site and API on `$PORT` (default 8000). Any Docker host works (Render, Railway, Fly.io);
+attach a persistent volume at `/data` or tickets and chats are lost on restart.
+
+### Deploy to Render (free)
+
+1. On render.com, choose **New → Blueprint** and pick this GitHub repo. Render reads `render.yaml`.
+2. Paste your `GROQ_API_KEY` when asked. `AGENT_TOKEN` is generated for you: copy it from the service's
+   **Environment** tab to sign in to the agent dashboard.
+3. Every push to the deployed branch redeploys automatically.
+
+The free plan sleeps after 15 minutes without visitors (the next visit takes about a minute to wake it) and has no
+persistent disk, so chats and tickets reset on each restart or deploy. Add a Render disk mounted at `/data` on a paid
+plan to keep them.
 
 ### Streamlit app
 
