@@ -6,7 +6,8 @@ import { Badge, DESKS, SENTIMENT_STYLE } from '../ui'
 
 const POLL_MS = 8000 // how often an escalated chat checks for a human agent's reply
 
-// Model replies use markdown (bold, lists). react-markdown never renders raw HTML, so this is XSS-safe.
+// Model replies use markdown (bold, lists). react-markdown never renders raw HTML, and images are blocked
+// so a prompt-injected reply can't load a URL that leaks data when the chat is viewed.
 const MD = {
   p: (p) => <p className="mb-2 last:mb-0" {...p} />,
   ol: (p) => <ol className="mb-2 list-decimal space-y-1 pl-5 last:mb-0" {...p} />,
@@ -56,7 +57,7 @@ export function Conversation({ messages, onRate }) {
         )}
         <div className={`rounded-2xl px-4 py-2.5 ${mine ? 'whitespace-pre-wrap rounded-br-md bg-black text-white'
           : human ? 'rounded-bl-md border border-emerald-200 bg-emerald-50' : 'rounded-bl-md border border-black/10 bg-white'}`}>
-          {mine ? m.content : <ReactMarkdown components={MD}>{m.content}</ReactMarkdown>}
+          {mine ? m.content : <ReactMarkdown components={MD} disallowedElements={['img']} unwrapDisallowed>{m.content}</ReactMarkdown>}
         </div>
         {mine ? <Tags m={m} /> : <Rating m={m} onRate={onRate} />}
       </div>

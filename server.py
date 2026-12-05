@@ -49,13 +49,16 @@ def db() -> sqlite3.Connection:
     return conn
 
 
-def notify_escalation(ticket_id: int, message: str, category: str):
+def notify_escalation(ticket_id: int, category: str):
     """Post new escalations to a Slack or Discord incoming webhook, if configured."""
     url = os.getenv("ESCALATION_WEBHOOK_URL")
     if not url:
         return
-    text = f"New escalated {category} ticket #{ticket_id}: {message[:300]}"
-    body = json.dumps({"text": text, "content": text}).encode()  # Slack reads "text", Discord "content"
+    # Customer text is left out on purpose: it could carry @everyone pings or fake links into the team channel.
+    site = os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or ""
+    text = f"New escalated {category} ticket #{ticket_id}." + (f" Open the Agent Desk: {site.rstrip('/')}/#/agent" if site else "")
+    # Slack reads "text", Discord "content"; allowed_mentions stops Discord pinging anyone.
+    body = json.dumps({"text": text, "content": text, "allowed_mentions": {"parse": []}}).encode()
 
     def post():
         try:
@@ -157,7 +160,7 @@ def chat(body: ChatIn):
                 "INSERT INTO tickets (session_id, query, category, sentiment) VALUES (?, ?, ?, ?)",
                 (body.session_id, body.message, result["category"], result["sentiment"]),
             ).lastrowid
-            notify_escalation(ticket_id, body.message, result["category"])
+            notify_escalation(ticket_id, result["category"])
     return {**{k: result[k] for k in ("category", "sentiment", "response", "escalated")},
             "ticket_id": ticket_id, "message_id": message_id}
 

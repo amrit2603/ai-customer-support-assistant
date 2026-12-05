@@ -1,3 +1,4 @@
+import json
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
@@ -178,5 +179,7 @@ def test_escalation_posts_webhook(tmp_path, monkeypatch):
     use_fake_llm(monkeypatch, "Billing", "Negative")
     c.post("/api/chat", json={"session_id": "w", "message": "Awful service"})
     assert len(sent) == 1 and sent[0].full_url == "https://hooks.example/x"
-    assert b"ticket #1" in sent[0].data
+    payload = json.loads(sent[0].data)
+    assert "ticket #1" in payload["text"] and "Awful service" not in payload["text"]
+    assert payload["allowed_mentions"] == {"parse": []}
     assert c.get("/api/integrations", headers=AGENT).json() == {"webhook": True}
