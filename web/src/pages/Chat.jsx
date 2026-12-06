@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import {
-  BookOpen, Download, Headset, ImagePlus, Languages, Mic, MicOff, NotebookPen, RotateCcw, Send,
+  BookOpen, Check, Download, Mail, Headset, ImagePlus, Languages, Mic, MicOff, NotebookPen, RotateCcw, Send,
   ThumbsDown, ThumbsUp, UserRound, X,
 } from 'lucide-react'
 import { api, sessionId, stream } from '../api'
@@ -118,6 +118,31 @@ const readImage = (file) => new Promise((resolve, reject) => {
   r.onerror = reject
   r.readAsDataURL(file)
 })
+
+// Once a ticket is open, offer an email copy of the agent's reply (only when the server can send email).
+function EmailMe({ sid, onDone }) {
+  const [email, setEmail] = useState('')
+  const [error, setError] = useState('')
+  async function save(e) {
+    e.preventDefault()
+    try {
+      await api(`/sessions/${sid}/email`, { method: 'POST', body: JSON.stringify({ email }) })
+      onDone()
+    } catch {
+      setError('Please enter a valid email.')
+    }
+  }
+  return (
+    <form onSubmit={save} className="flex animate-rise flex-wrap items-center gap-2 border-b border-black/5 bg-amber-50 px-4 py-2 text-xs">
+      <Mail className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+      <label htmlFor={`email-${sid}`} className="text-amber-900">Also email me the reply</label>
+      <input id={`email-${sid}`} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com"
+        className="min-w-0 flex-1 rounded-lg border border-black/15 bg-white px-2 py-1 focus:border-black focus:outline-none" />
+      <button className="rounded-lg bg-black px-2.5 py-1 font-semibold text-white">Save</button>
+      {error && <span className="w-full text-rose-700" role="alert">{error}</span>}
+    </form>
+  )
+}
 
 export default function Chat({ initial = '', compact = false }) {
   const [sid, setSid] = useState(() => sessionId())
@@ -291,7 +316,11 @@ export default function Chat({ initial = '', compact = false }) {
           {!ticket && <button onClick={talkToHuman} className={tool}><UserRound className="h-3.5 w-3.5" aria-hidden="true" /> Talk to a human</button>}
           <button onClick={summarize} disabled={busy} className={tool}><NotebookPen className="h-3.5 w-3.5" aria-hidden="true" /> Summarise chat</button>
           <button onClick={() => transcript(messages)} className={tool}><Download className="h-3.5 w-3.5" aria-hidden="true" /> Transcript</button>
+          {ticket?.email && <span className="ml-auto flex items-center gap-1 px-2 py-1 text-xs text-emerald-700"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Reply will be emailed</span>}
         </div>
+      )}
+      {ticket?.status === 'open' && !ticket.email && status.email_enabled && (
+        <EmailMe sid={sid} onDone={() => setStatus((s) => ({ ...s, ticket: { ...s.ticket, email: true } }))} />
       )}
 
       <div className="dots-light flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">

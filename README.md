@@ -21,7 +21,7 @@ gets an AI summary, a priority, a drafted reply and live analytics.
 - **Live mood meter**: shows how the conversation feels, from upset to happy.
 - **Talk to a human** at any time, plus automatic escalation when a message reads as negative. The customer gets a
   ticket number, a live ticket status, "Support team is typing…" and the agent's reply right in the chat.
-- **Chat summary and transcript download**.
+- **Chat summary and transcript download**, and an optional **email copy of the agent's reply** (Resend).
 - **Dark mode**, and a chat widget you can embed on any website.
 
 ### For support agents (Agent Desk)
@@ -86,7 +86,10 @@ For frontend development run `npm run dev` in `web/` (proxies `/api` to port 800
 | `GROQ_MODEL` | Chat model, default `openai/gpt-oss-120b`. |
 | `GROQ_VISION_MODEL` | Screenshot model, default `qwen/qwen3.8-27b`. |
 | `ESCALATION_WEBHOOK_URL` | Slack or Discord incoming webhook; every escalation posts there. |
-| `SUPPORT_DB` | SQLite path, default `support.db` (`/data/support.db` in Docker). |
+| `DATABASE_URL` | Postgres URL (for example [Neon](https://neon.tech), free). Chats and tickets then survive restarts and deploys. Without it the app uses SQLite. |
+| `RESEND_API_KEY` | [Resend](https://resend.com) key. Customers with an open ticket can ask for an email copy of agent replies. |
+| `RESEND_FROM` | Sender, for example `SupportAI <support@yourdomain.com>`; the domain must be verified in Resend. Default `onboarding@resend.dev` only delivers to your own Resend account email. |
+| `SUPPORT_DB` | SQLite path when `DATABASE_URL` is not set, default `support.db` (`/data/support.db` in Docker). |
 
 **Embed the chat on another site** (for example a portfolio):
 
@@ -105,7 +108,8 @@ For frontend development run `npm run dev` in `web/` (proxies `/api` to port 800
 3. Every push to the deployed branch redeploys.
 
 The free plan sleeps after 15 idle minutes (the app pings itself every 10 minutes to stay awake) and has no
-persistent disk, so chats and tickets reset on each deploy.
+persistent disk. Set `DATABASE_URL` to a free [Neon](https://neon.tech) Postgres database (use the pooled connection
+string) so chats and tickets survive deploys; tables are created on first start.
 
 ### Docker
 
@@ -122,7 +126,8 @@ docker run -p 8000:8000 -e GROQ_API_KEY=... -e AGENT_TOKEN=... -v supportai-data
 pytest
 ```
 
-The tests use a fake chat model, so they need no API key.
+The tests use a fake chat model, so they need no API key. To run the same tests on Postgres, set
+`TEST_DATABASE_URL` to a direct (non-pooled) Postgres URL; each test uses its own temporary schema and drops it.
 
 ## Streamlit version
 

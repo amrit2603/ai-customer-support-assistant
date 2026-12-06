@@ -1,4 +1,8 @@
 import json
+import os
+import uuid
+
+import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 
@@ -9,6 +13,26 @@ import support
 def use_fake_llm(monkeypatch, *replies):
     llm = FakeListChatModel(responses=list(replies))
     monkeypatch.setattr(support, "get_llm", lambda: llm)
+
+
+@pytest.fixture(autouse=True)
+def database(monkeypatch):
+    """SQLite by default. With TEST_DATABASE_URL (a direct, non-pooler Postgres URL) every test runs in its own
+    throwaway schema, so the same tests cover Neon."""
+    url = os.getenv("TEST_DATABASE_URL")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    if not url:
+        yield
+        return
+    import psycopg
+    schema = "test_" + uuid.uuid4().hex[:10]
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(f"CREATE SCHEMA {schema}")
+    monkeypatch.setenv("DATABASE_URL", psycopg.conninfo.make_conninfo(url, options=f"-csearch_path={schema}"))
+    monkeypatch.setattr(server.PG, "ready", False)
+    yield
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(f"DROP SCHEMA {schema} CASCADE")
 
 
 def client(tmp_path, monkeypatch):
@@ -103,6 +127,7 @@ def test_subscribe_validates_and_dedupes(tmp_path, monkeypatch):
     assert c.post("/api/subscribe", json={"email": "a@b.co"}).status_code == 200
 
 
+@pytest.mark.skipif(bool(os.getenv("TEST_DATABASE_URL")), reason="SQLite file migration")
 def test_old_database_gets_rating_column(tmp_path, monkeypatch):
     import sqlite3
     path = tmp_path / "old.db"
@@ -182,7 +207,7 @@ def test_escalation_posts_webhook(tmp_path, monkeypatch):
     payload = json.loads(sent[0].data)
     assert "ticket #1" in payload["text"] and "Awful service" not in payload["text"]
     assert payload["allowed_mentions"] == {"parse": []}
-    assert c.get("/api/integrations", headers=AGENT).json() == {"webhook": True}
+    assert c.get("/api/integrations", headers=AGENT).json()["webhook"] is True
 
 
 def test_stream_answers_from_kb_in_customer_language(tmp_path, monkeypatch):
@@ -229,7 +254,7 @@ def test_talk_to_human_typing_and_status(tmp_path, monkeypatch):
     c.post("/api/chat", json={"session_id": "h", "message": "app crashes"})
     assert c.post("/api/sessions/h/escalate").json() == {"ticket_id": 1}
     assert c.post("/api/sessions/h/escalate").json() == {"ticket_id": 1}  # no duplicate ticket
-    assert c.get("/api/sessions/h/status").json() == {"ticket": {"id": 1, "status": "open"}, "agent_typing": False}
+    assert c.get("/api/sessions/h/status").json()["ticket"] == {"id": 1, "status": "open", "email": False}
     assert c.post("/api/tickets/1/typing").status_code == 401
     c.post("/api/tickets/1/typing", headers=AGENT)
     assert c.get("/api/sessions/h/status").json()["agent_typing"]
@@ -252,3 +277,29 @@ def test_summary_insights_and_demo(tmp_path, monkeypatch):
     assert c.get("/api/demo").status_code == 404
     monkeypatch.setenv("DEMO_MODE", "1")
     assert c.get("/api/demo").json() == {"token": "secret"}
+
+
+def test_customer_gets_agent_reply_by_email(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    sent = []
+    monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
+    monkeypatch.setattr(server.urllib.request, "urlopen",
+                        lambda req, timeout: sent.append(req) or type("R", (), {"close": lambda self: None})())
+    assert c.post("/api/sessions/m/email", json={"email": "me@x.co"}).status_code == 404  # no ticket yet
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
+    c.post("/api/chat", json={"session_id": "m", "message": "Charged twice!"})
+    assert c.post("/api/sessions/m/email", json={"email": "bad"}).status_code == 422
+    assert c.post("/api/sessions/m/email", json={"email": "Me@X.co"}).json() == {"ok": True}
+    st = c.get("/api/sessions/m/status").json()
+    assert st["ticket"]["email"] is True and st["email_enabled"] is False
+
+    c.post("/api/tickets/1/reply", json={"message": "Refunded <b>now</b>."}, headers=AGENT)
+    assert sent == []  # no RESEND_API_KEY: nothing is sent
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    c.post("/api/tickets/1/reply", json={"message": "Refunded <b>now</b>."}, headers=AGENT)
+    assert len(sent) == 1 and sent[0].full_url == "https://api.resend.com/emails"
+    mail = json.loads(sent[0].data)
+    assert mail["to"] == ["me@x.co"] and "ticket #1" in mail["subject"]
+    assert "Refunded <b>now</b>." in mail["text"] and "html" not in mail
+    assert sent[0].get_header("Authorization") == "Bearer re_test"
+    assert c.get("/api/integrations", headers=AGENT).json()["email"] is True

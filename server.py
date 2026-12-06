@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -35,18 +36,53 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE TABLE IF NOT EXISTS subscribers (
     email TEXT PRIMARY KEY, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 """
-RANGES = {"day": "-1 day", "week": "-7 days", "month": "-30 days"}
+# columns added after the first release; created on old databases too
+COLUMNS = [("messages", "rating", "INTEGER"), ("messages", "language", "TEXT"), ("messages", "sources", "TEXT"),
+           ("tickets", "first_reply_at", "TEXT"), ("tickets", "resolved_at", "TEXT"),
+           ("tickets", "priority", "TEXT"), ("tickets", "summary", "TEXT"), ("tickets", "email", "TEXT")]
+RANGES = {"day": 1, "week": 7, "month": 30}
+# Timestamps are UTC text "YYYY-MM-DD HH:MM:SS" in both databases, so they compare as strings.
+PG_NOW = "to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD HH24:MI:SS')"
 
 
-def db() -> sqlite3.Connection:
+def utc(days_ago: float = 0) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+class PG:
+    """Postgres (Neon) behind the sqlite3 calls this file makes: "?" placeholders, execute(), dict rows."""
+    ready = False
+
+    def __init__(self, url: str):
+        import psycopg
+        from psycopg.rows import dict_row
+        self.conn = psycopg.connect(url, row_factory=dict_row)
+        if not PG.ready:
+            with self.conn.transaction():
+                self.conn.execute(SCHEMA.replace("INTEGER PRIMARY KEY", "SERIAL PRIMARY KEY")
+                                  .replace("CURRENT_TIMESTAMP", PG_NOW))
+                for table, col, kind in COLUMNS:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {kind}")
+            PG.ready = True
+
+    def execute(self, sql: str, args=()):
+        return self.conn.execute(sql.replace("?", "%s"), args)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.conn.__exit__(*exc)  # commit (or roll back on error), then close
+
+
+def db():
+    # shortcut: one connection per request; use Neon's pooled URL (host contains "-pooler") or add a pool if traffic grows.
+    if os.getenv("DATABASE_URL"):
+        return PG(os.environ["DATABASE_URL"])
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    # migrate databases created before these columns existed
-    for table, col, kind in [("messages", "rating", "INTEGER"), ("messages", "language", "TEXT"),
-                             ("messages", "sources", "TEXT"),
-                             ("tickets", "first_reply_at", "TEXT"), ("tickets", "resolved_at", "TEXT"),
-                             ("tickets", "priority", "TEXT"), ("tickets", "summary", "TEXT")]:
+    for table, col, kind in COLUMNS:
         if col not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
     return conn
@@ -69,6 +105,32 @@ def notify_escalation(ticket_id: int, category: str):
             urllib.request.urlopen(req, timeout=10).close()
         except Exception:
             log.warning("escalation webhook failed", exc_info=True)
+    threading.Thread(target=post, daemon=True).start()
+
+
+def email_enabled() -> bool:
+    return bool(os.getenv("RESEND_API_KEY"))
+
+
+def email_reply(to: str | None, ticket_id: int, message: str):
+    """Email the customer a copy of an agent reply through Resend, if they opted in and a key is set."""
+    key = os.getenv("RESEND_API_KEY")
+    if not key or not to:
+        return
+    site = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
+    text = (f"Our support team replied to your ticket #{ticket_id}:\n\n{message}\n\n"
+            + (f"Continue the conversation: {site}/#/chat\n" if site else ""))
+    # Plain text only, so nothing in the agent message is rendered as HTML.
+    body = json.dumps({"from": os.getenv("RESEND_FROM", "SupportAI <onboarding@resend.dev>"), "to": [to],
+                       "subject": f"Re: your support ticket #{ticket_id}", "text": text}).encode()
+
+    def post():
+        try:
+            req = urllib.request.Request("https://api.resend.com/emails", body, {
+                "Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "SupportAI/1.0"})
+            urllib.request.urlopen(req, timeout=10).close()
+        except Exception:
+            log.warning("reply email failed", exc_info=True)
     threading.Thread(target=post, daemon=True).start()
 
 
@@ -168,21 +230,27 @@ def prepare(body: ChatIn) -> tuple[str, str]:
     return history, query
 
 
-def open_ticket(conn, session_id: str, query: str, category: str, sentiment: str, history: str) -> int:
+def brief(history: str, query: str) -> tuple[str, str | None]:
+    """AI priority + summary. Called before a database transaction opens, never inside one."""
     try:
-        priority, summary = support.ticket_brief(f"{history}\nCustomer: {query}".strip())
+        return support.ticket_brief(f"{history}\nCustomer: {query}".strip())
     except Exception:  # the ticket matters more than its summary
         log.warning("ticket brief failed", exc_info=True)
-        priority, summary = "Medium", None
+        return "Medium", None
+
+
+def open_ticket(conn, session_id: str, query: str, category: str, sentiment: str, ticket_brief) -> int:
     ticket_id = conn.execute(
-        "INSERT INTO tickets (session_id, query, category, sentiment, priority, summary) VALUES (?, ?, ?, ?, ?, ?)",
-        (session_id, query, category, sentiment, priority, summary)).lastrowid
+        "INSERT INTO tickets (session_id, query, category, sentiment, priority, summary) "
+        "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        (session_id, query, category, sentiment, *ticket_brief)).fetchone()["id"]
     notify_escalation(ticket_id, category)
     return ticket_id
 
 
 def save(body: ChatIn, result: dict, history: str) -> dict:
     content = body.message + ("\n\n_(screenshot attached)_" if body.image else "")
+    ticket_brief = brief(history, body.message) if result["escalated"] else None
     with db() as conn:
         conn.execute(
             "INSERT INTO messages (session_id, role, content, category, sentiment, escalated, language) "
@@ -190,12 +258,12 @@ def save(body: ChatIn, result: dict, history: str) -> dict:
             (body.session_id, content, result["category"], result["sentiment"], int(result["escalated"]),
              result.get("language")))
         message_id = conn.execute(
-            "INSERT INTO messages (session_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
-            (body.session_id, result["response"], json.dumps(result.get("sources") or []))).lastrowid
+            "INSERT INTO messages (session_id, role, content, sources) VALUES (?, 'assistant', ?, ?) RETURNING id",
+            (body.session_id, result["response"], json.dumps(result.get("sources") or []))).fetchone()["id"]
         ticket_id = None
         if result["escalated"]:
             ticket_id = open_ticket(conn, body.session_id, body.message, result["category"],
-                                    result["sentiment"], history)
+                                    result["sentiment"], ticket_brief)
     return {"ticket_id": ticket_id, "message_id": message_id}
 
 
@@ -275,9 +343,10 @@ def customer_typing(session_id: str):
 def session_status(session_id: str):
     """Ticket chip and "agent is typing" for the customer's chat."""
     with db() as conn:
-        t = conn.execute("SELECT id, status FROM tickets WHERE session_id=? ORDER BY id DESC LIMIT 1",
+        t = conn.execute("SELECT id, status, email FROM tickets WHERE session_id=? ORDER BY id DESC LIMIT 1",
                          (session_id,)).fetchone()
-    return {"ticket": dict(t) if t else None, "agent_typing": typing_now(session_id, "agent")}
+    ticket = {"id": t["id"], "status": t["status"], "email": bool(t["email"])} if t else None
+    return {"ticket": ticket, "agent_typing": typing_now(session_id, "agent"), "email_enabled": email_enabled()}
 
 
 @app.post("/api/sessions/{session_id}/escalate")
@@ -285,20 +354,32 @@ def ask_for_human(session_id: str):
     """The customer's "Talk to a human" button."""
     with db() as conn:
         t = conn.execute("SELECT id FROM tickets WHERE session_id=? AND status='open'", (session_id,)).fetchone()
-        if t:
-            return {"ticket_id": t["id"]}
         last = conn.execute("SELECT id, content, category, sentiment FROM messages WHERE session_id=? "
                             "AND role='user' ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
-        if not last:
-            raise HTTPException(404, "Send a message first")
         history = conversation(conn, session_id, HISTORY_TURNS)
+    if t:
+        return {"ticket_id": t["id"]}
+    if not last:
+        raise HTTPException(404, "Send a message first")
+    ticket_brief = brief(history, last["content"])
+    with db() as conn:
         conn.execute("UPDATE messages SET escalated=1 WHERE id=?", (last["id"],))
         ticket_id = open_ticket(conn, session_id, last["content"], last["category"] or "General",
-                                last["sentiment"] or "Neutral", history)
+                                last["sentiment"] or "Neutral", ticket_brief)
         conn.execute("INSERT INTO messages (session_id, role, content) VALUES (?, 'assistant', ?)",
                      (session_id, f"I've passed this to our team. Your ticket number is **#{ticket_id}** "
                                   "and a team member will reply right here."))
     return {"ticket_id": ticket_id}
+
+
+@app.post("/api/sessions/{session_id}/email")
+def email_me(session_id: str, body: SubscribeIn):
+    """Customer opts in to an email copy of agent replies on their open ticket."""
+    with db() as conn:
+        if not conn.execute("UPDATE tickets SET email=? WHERE session_id=? AND status='open'",
+                            (body.email.lower(), session_id)).rowcount:
+            raise HTTPException(404, "No open ticket")
+    return {"ok": True}
 
 
 @app.post("/api/sessions/{session_id}/summary")
@@ -328,7 +409,7 @@ def rate(message_id: int, body: RatingIn):
 @app.post("/api/subscribe")
 def subscribe(body: SubscribeIn):
     with db() as conn:
-        conn.execute("INSERT OR IGNORE INTO subscribers (email) VALUES (?)", (body.email.lower(),))
+        conn.execute("INSERT INTO subscribers (email) VALUES (?) ON CONFLICT DO NOTHING", (body.email.lower(),))
     return {"ok": True}
 
 
@@ -336,7 +417,8 @@ def subscribe(body: SubscribeIn):
 def tickets(status: Literal["open", "resolved"] | None = None):
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, query, category, sentiment, status, priority, summary, created_at, first_reply_at, resolved_at FROM tickets WHERE ?1 IS NULL OR status=?1 ORDER BY id DESC", (status,)
+            "SELECT id, query, category, sentiment, status, priority, summary, email, created_at, first_reply_at, "
+            f"resolved_at FROM tickets {'WHERE status=?' if status else ''} ORDER BY id DESC", (status,) if status else ()
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -354,8 +436,8 @@ def ticket_messages(ticket_id: int):
 def update_ticket(ticket_id: int, body: TicketUpdate):
     with db() as conn:
         if not conn.execute(
-            "UPDATE tickets SET status=?1, resolved_at=CASE WHEN ?1='resolved' THEN CURRENT_TIMESTAMP END "
-            "WHERE id=?2", (body.status, ticket_id)).rowcount:
+            "UPDATE tickets SET status=?, resolved_at=? WHERE id=?",
+            (body.status, utc() if body.status == "resolved" else None, ticket_id)).rowcount:
             raise HTTPException(404, "Ticket not found")
     return {"id": ticket_id, "status": body.status}
 
@@ -374,11 +456,12 @@ def reply_ticket(ticket_id: int, body: ReplyIn):
         t = ticket_or_404(conn, ticket_id)
         conn.execute("INSERT INTO messages (session_id, role, content) VALUES (?, 'agent', ?)",
                      (t["session_id"], body.message))
-        conn.execute("UPDATE tickets SET first_reply_at=COALESCE(first_reply_at, CURRENT_TIMESTAMP) WHERE id=?",
-                     (ticket_id,))
+        conn.execute("UPDATE tickets SET first_reply_at=COALESCE(first_reply_at, ?) WHERE id=?",
+                     (utc(), ticket_id))
         if body.resolve:
-            conn.execute("UPDATE tickets SET status='resolved', resolved_at=CURRENT_TIMESTAMP WHERE id=?",
-                         (ticket_id,))
+            conn.execute("UPDATE tickets SET status='resolved', resolved_at=? WHERE id=?",
+                         (utc(), ticket_id))
+    email_reply(t["email"], ticket_id, body.message)
     return {"id": ticket_id, "status": "resolved" if body.resolve else t["status"]}
 
 
@@ -417,8 +500,8 @@ def weekly_insights(refresh: bool = False):
     if not refresh and _insights and time.monotonic() - _insights["at"] < INSIGHTS_TTL:
         return _insights["data"]
     with db() as conn:
-        rows = conn.execute("SELECT content FROM messages WHERE role='user' AND created_at >= datetime('now', '-7 days') "
-                            "ORDER BY id DESC LIMIT 80").fetchall()
+        rows = conn.execute("SELECT content FROM messages WHERE role='user' AND created_at >= ? "
+                            "ORDER BY id DESC LIMIT 80", (utc(7),)).fetchall()
     if not rows:
         return {"topics": [], "summary": None, "based_on": 0}
     try:
@@ -442,40 +525,37 @@ def demo_login():
 
 @app.get("/api/integrations", dependencies=staff)
 def integrations():
-    return {"webhook": bool(os.getenv("ESCALATION_WEBHOOK_URL"))}
+    return {"webhook": bool(os.getenv("ESCALATION_WEBHOOK_URL")), "email": email_enabled(),
+            "database": "postgres" if os.getenv("DATABASE_URL") else "sqlite"}
 
 
 @app.get("/api/stats", dependencies=staff)
 def stats(range: Literal["day", "week", "month", "all"] = "all"):
-    since = "datetime('now', ?1)" if range in RANGES else "'0000'"
-    args = (RANGES[range],) if range in RANGES else ()
+    args = (utc(RANGES[range]) if range in RANGES else "0000",)
+    pos, neu, neg = (f"SUM(CASE WHEN sentiment='{k}' THEN 1 ELSE 0 END)" for k in ("Positive", "Neutral", "Negative"))
     with db() as conn:
         def group(col):
-            return {r[0]: r[1] for r in conn.execute(
-                f"SELECT {col}, COUNT(*) FROM messages WHERE role='user' AND created_at >= {since} "
+            return {r["k"]: r["n"] for r in conn.execute(
+                f"SELECT {col} AS k, COUNT(*) AS n FROM messages WHERE role='user' AND created_at >= ? "
                 f"GROUP BY {col}", args)}
-        total, escalated = conn.execute(
-            f"SELECT COUNT(*), COALESCE(SUM(escalated), 0) FROM messages "
-            f"WHERE role='user' AND created_at >= {since}", args).fetchone()
-        up, rated = conn.execute(
-            f"SELECT COALESCE(SUM(rating = 1), 0), COUNT(rating) FROM messages "
-            f"WHERE role='assistant' AND created_at >= {since}", args).fetchone()
-        open_tickets = conn.execute("SELECT COUNT(*) FROM tickets WHERE status='open'").fetchone()[0]
-        first_reply = conn.execute(
-            "SELECT AVG((julianday(first_reply_at) - julianday(created_at)) * 1440) FROM tickets "
-            "WHERE first_reply_at IS NOT NULL").fetchone()[0]
+        t = conn.execute("SELECT COUNT(*) AS total, COALESCE(SUM(escalated), 0) AS escalated FROM messages "
+                         "WHERE role='user' AND created_at >= ?", args).fetchone()
+        r = conn.execute("SELECT COALESCE(SUM(CASE WHEN rating = 1 THEN 1 ELSE 0 END), 0) AS up, COUNT(rating) AS rated "
+                         "FROM messages WHERE role='assistant' AND created_at >= ?", args).fetchone()
+        open_tickets = conn.execute("SELECT COUNT(*) AS n FROM tickets WHERE status='open'").fetchone()["n"]
+        replied = conn.execute("SELECT created_at, first_reply_at FROM tickets WHERE first_reply_at IS NOT NULL").fetchall()
         # last 14 days, one row per day that had traffic
-        daily = [dict(r) for r in conn.execute(
-            "SELECT date(created_at) AS day, COUNT(*) AS total, "
-            "SUM(sentiment='Positive') AS positive, SUM(sentiment='Neutral') AS neutral, "
-            "SUM(sentiment='Negative') AS negative FROM messages "
-            "WHERE role='user' AND created_at >= datetime('now', '-13 days', 'start of day') "
-            "GROUP BY day ORDER BY day")]
-        return {"total": total, "escalated": escalated, "open_tickets": open_tickets,
-                "avg_first_reply_minutes": None if first_reply is None else round(first_reply, 1),
-                "daily": daily,
-                "csat": round(up / rated * 100) if rated else None, "rated": rated,
-                "by_category": group("category"), "by_sentiment": group("sentiment")}
+        daily = [dict(d) for d in conn.execute(
+            f"SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS total, {pos} AS positive, {neu} AS neutral, "
+            f"{neg} AS negative FROM messages WHERE role='user' AND created_at >= ? "
+            "GROUP BY substr(created_at, 1, 10) ORDER BY day", (utc(13)[:10] + " 00:00:00",))]
+    stamp = lambda v: datetime.strptime(v, "%Y-%m-%d %H:%M:%S")
+    waits = [(stamp(x["first_reply_at"]) - stamp(x["created_at"])).total_seconds() / 60 for x in replied]
+    return {"total": t["total"], "escalated": t["escalated"], "open_tickets": open_tickets,
+            "avg_first_reply_minutes": round(sum(waits) / len(waits), 1) if waits else None,
+            "daily": daily,
+            "csat": round(r["up"] / r["rated"] * 100) if r["rated"] else None, "rated": r["rated"],
+            "by_category": group("category"), "by_sentiment": group("sentiment")}
 
 
 @app.get("/api/public-stats")

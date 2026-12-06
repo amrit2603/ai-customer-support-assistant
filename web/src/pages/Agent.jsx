@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowRight, CircleCheck, Clock, Code, Copy, Eye, EyeOff, KeyRound, LifeBuoy, Lightbulb, LogOut, MessageSquareQuote,
+  ArrowRight, CircleCheck, Clock, Code, Copy, Database, Eye, Mail, EyeOff, KeyRound, LifeBuoy, Lightbulb, LogOut, MessageSquareQuote,
   RefreshCw, Send, Sparkles, Webhook,
 } from 'lucide-react'
 import { api } from '../api'
@@ -190,6 +190,11 @@ function Tickets() {
               <div>
                 <h2 className="text-lg font-bold">Ticket #{selected.id}</h2>
                 <p className="text-xs text-neutral-500">Opened {selected.created_at} UTC</p>
+                {selected.email && (
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-emerald-700">
+                    <Mail className="h-3 w-3" aria-hidden="true" /> Replies are also emailed to {selected.email}
+                  </p>
+                )}
               </div>
               {selected.summary && (
                 <p className="flex w-full items-start gap-2 rounded-xl bg-[#f5efff] px-3 py-2 text-sm md:order-last">
@@ -380,6 +385,20 @@ function Integrations() {
             <li>In Render, add an environment variable <code>ESCALATION_WEBHOOK_URL</code> with that URL.</li>
           </ol>
         )}
+      </div>
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Mail className="h-4 w-4" aria-hidden="true" /> Email replies (Resend)</h3>
+        <p className="mt-1 text-sm text-neutral-500">Customers with an open ticket can ask for an email copy of your reply.</p>
+        <p className="mt-3 text-sm">Status: {info == null ? '…' : info.email
+          ? <span className="font-semibold text-emerald-700">Connected</span>
+          : <span className="font-semibold text-neutral-500">Not connected: add <code>RESEND_API_KEY</code> and <code>RESEND_FROM</code></span>}</p>
+      </div>
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Database className="h-4 w-4" aria-hidden="true" /> Database</h3>
+        <p className="mt-1 text-sm text-neutral-500">Chats, tickets and ratings.</p>
+        <p className="mt-3 text-sm">Status: {info == null ? '…' : info.database === 'postgres'
+          ? <span className="font-semibold text-emerald-700">Postgres (Neon): data survives deploys</span>
+          : <span className="font-semibold text-amber-700">SQLite: resets on each deploy. Add <code>DATABASE_URL</code> to keep data.</span>}</p>
       </div>
     </div>
   )
