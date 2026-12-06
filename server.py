@@ -14,7 +14,8 @@ from typing import Literal
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 
 import support
 
@@ -42,8 +43,10 @@ def db() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     # migrate databases created before these columns existed
-    for table, col, kind in [("messages", "rating", "INTEGER"),
-                             ("tickets", "first_reply_at", "TEXT"), ("tickets", "resolved_at", "TEXT")]:
+    for table, col, kind in [("messages", "rating", "INTEGER"), ("messages", "language", "TEXT"),
+                             ("messages", "sources", "TEXT"),
+                             ("tickets", "first_reply_at", "TEXT"), ("tickets", "resolved_at", "TEXT"),
+                             ("tickets", "priority", "TEXT"), ("tickets", "summary", "TEXT")]:
         if col not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
     return conn
@@ -108,9 +111,24 @@ def require_agent(creds: HTTPAuthorizationCredentials | None = Depends(HTTPBeare
 staff = [Depends(require_agent)]
 
 
+IMAGE_RE = re.compile(r"data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}")
+
+
 class ChatIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=4000)
+    image: str | None = Field(None, max_length=5_600_000)  # data URL, about 4 MB of image
+
+    @field_validator("image")
+    @classmethod
+    def image_is_data_url(cls, v):
+        if v is not None and not IMAGE_RE.fullmatch(v):
+            raise ValueError("image must be a base64 PNG, JPEG, WebP or GIF data URL")
+        return v
+
+
+class SessionIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=64)
 
 
 class TicketUpdate(BaseModel):
@@ -131,47 +149,169 @@ class SubscribeIn(BaseModel):
     email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-@app.post("/api/chat")
-def chat(body: ChatIn):
-    with db() as conn:
-        rows = conn.execute(
-            "SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?",
-            (body.session_id, HISTORY_TURNS),
-        ).fetchall()
-        history = "\n".join(
-            f"{'Customer' if r['role'] == 'user' else 'Agent'}: {r['content']}" for r in reversed(rows)
-        )
-        try:
-            result = support.run(body.message, history)
-        except Exception as e:  # LLM/network failure: log details server-side, store nothing
-            log.exception("AI pipeline failed")
-            raise HTTPException(502, "AI service temporarily unavailable") from e
+NAMES = {"user": "Customer", "assistant": "Assistant", "agent": "Agent"}
 
-        meta = (result["category"], result["sentiment"], int(result["escalated"]))
+
+def conversation(conn, session_id: str, limit: int) -> str:
+    rows = conn.execute("SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT ?",
+                        (session_id, limit)).fetchall()
+    return "\n".join(f"{NAMES[r['role']]}: {r['content']}" for r in reversed(rows))
+
+
+def prepare(body: ChatIn) -> tuple[str, str]:
+    """History for the model, and the query with any screenshot described in words."""
+    with db() as conn:
+        history = conversation(conn, body.session_id, HISTORY_TURNS)
+    query = body.message
+    if body.image:
+        query += f"\n\n(The customer attached a screenshot. It shows: {support.describe_image(body.image)})"
+    return history, query
+
+
+def open_ticket(conn, session_id: str, query: str, category: str, sentiment: str, history: str) -> int:
+    try:
+        priority, summary = support.ticket_brief(f"{history}\nCustomer: {query}".strip())
+    except Exception:  # the ticket matters more than its summary
+        log.warning("ticket brief failed", exc_info=True)
+        priority, summary = "Medium", None
+    ticket_id = conn.execute(
+        "INSERT INTO tickets (session_id, query, category, sentiment, priority, summary) VALUES (?, ?, ?, ?, ?, ?)",
+        (session_id, query, category, sentiment, priority, summary)).lastrowid
+    notify_escalation(ticket_id, category)
+    return ticket_id
+
+
+def save(body: ChatIn, result: dict, history: str) -> dict:
+    content = body.message + ("\n\n_(screenshot attached)_" if body.image else "")
+    with db() as conn:
         conn.execute(
-            "INSERT INTO messages (session_id, role, content, category, sentiment, escalated) "
-            "VALUES (?, 'user', ?, ?, ?, ?)", (body.session_id, body.message, *meta))
+            "INSERT INTO messages (session_id, role, content, category, sentiment, escalated, language) "
+            "VALUES (?, 'user', ?, ?, ?, ?, ?)",
+            (body.session_id, content, result["category"], result["sentiment"], int(result["escalated"]),
+             result.get("language")))
         message_id = conn.execute(
-            "INSERT INTO messages (session_id, role, content) VALUES (?, 'assistant', ?)",
-            (body.session_id, result["response"])).lastrowid
+            "INSERT INTO messages (session_id, role, content, sources) VALUES (?, 'assistant', ?, ?)",
+            (body.session_id, result["response"], json.dumps(result.get("sources") or []))).lastrowid
         ticket_id = None
         if result["escalated"]:
-            ticket_id = conn.execute(
-                "INSERT INTO tickets (session_id, query, category, sentiment) VALUES (?, ?, ?, ?)",
-                (body.session_id, body.message, result["category"], result["sentiment"]),
-            ).lastrowid
-            notify_escalation(ticket_id, result["category"])
-    return {**{k: result[k] for k in ("category", "sentiment", "response", "escalated")},
-            "ticket_id": ticket_id, "message_id": message_id}
+            ticket_id = open_ticket(conn, body.session_id, body.message, result["category"],
+                                    result["sentiment"], history)
+    return {"ticket_id": ticket_id, "message_id": message_id}
+
+
+META = ("category", "sentiment", "language", "sources", "escalated")
+
+
+@app.post("/api/chat")
+def chat(body: ChatIn):
+    try:
+        history, query = prepare(body)
+        result = support.run(query, history)
+    except Exception as e:  # LLM/network failure: log details server-side, store nothing
+        log.exception("AI pipeline failed")
+        raise HTTPException(502, "AI service temporarily unavailable") from e
+    return {**{k: result.get(k) for k in (*META, "response")}, **save(body, result, history)}
+
+
+@app.post("/api/chat/stream")
+def chat_stream(body: ChatIn):
+    """NDJSON stream: one "meta" line, "token" lines as the reply is written, then "done" (or "error")."""
+    try:
+        history, query = prepare(body)
+        steps = support.stream(query, history)
+        _, state = next(steps)  # analysis runs here, so a failure is still a clean 502
+    except Exception as e:
+        log.exception("AI pipeline failed")
+        raise HTTPException(502, "AI service temporarily unavailable") from e
+
+    def lines():
+        yield json.dumps({"type": "meta", **{k: state.get(k) for k in META}}) + "\n"
+        text = state.get("response", "")
+        try:
+            for _, token in steps:
+                text += token
+                yield json.dumps({"type": "token", "text": token}) + "\n"
+        except Exception:
+            log.exception("AI stream failed")
+            yield json.dumps({"type": "error", "detail": "AI service temporarily unavailable"}) + "\n"
+            return
+        text = support.clean(text)
+        ids = save(body, {**state, "response": text}, history)
+        more = []
+        if not state["escalated"]:
+            try:
+                more = support.followups(body.message, text)
+            except Exception:
+                log.warning("follow-ups failed", exc_info=True)
+        yield json.dumps({"type": "done", "response": text, "followups": more, **ids}) + "\n"
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
 
 
 @app.get("/api/sessions/{session_id}/messages")
 def messages(session_id: str):
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, role, content, category, sentiment, escalated, rating, created_at FROM messages "
-            "WHERE session_id=? ORDER BY id", (session_id,)).fetchall()
-    return [dict(r) for r in rows]
+            "SELECT id, role, content, category, sentiment, escalated, rating, language, sources, created_at "
+            "FROM messages WHERE session_id=? ORDER BY id", (session_id,)).fetchall()
+    return [{**dict(r), "sources": json.loads(r["sources"] or "[]")} for r in rows]
+
+
+# shortcut: typing state lives in this process only; move it to the database if you run several workers.
+TYPING: dict[tuple[str, str], float] = {}
+TYPING_SECONDS = 5
+
+
+def typing_now(session_id: str, who: str) -> bool:
+    return time.monotonic() - TYPING.get((session_id, who), -99) < TYPING_SECONDS
+
+
+@app.post("/api/sessions/{session_id}/typing")
+def customer_typing(session_id: str):
+    TYPING[(session_id[:64], "customer")] = time.monotonic()
+    return {"ok": True}
+
+
+@app.get("/api/sessions/{session_id}/status")
+def session_status(session_id: str):
+    """Ticket chip and "agent is typing" for the customer's chat."""
+    with db() as conn:
+        t = conn.execute("SELECT id, status FROM tickets WHERE session_id=? ORDER BY id DESC LIMIT 1",
+                         (session_id,)).fetchone()
+    return {"ticket": dict(t) if t else None, "agent_typing": typing_now(session_id, "agent")}
+
+
+@app.post("/api/sessions/{session_id}/escalate")
+def ask_for_human(session_id: str):
+    """The customer's "Talk to a human" button."""
+    with db() as conn:
+        t = conn.execute("SELECT id FROM tickets WHERE session_id=? AND status='open'", (session_id,)).fetchone()
+        if t:
+            return {"ticket_id": t["id"]}
+        last = conn.execute("SELECT id, content, category, sentiment FROM messages WHERE session_id=? "
+                            "AND role='user' ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
+        if not last:
+            raise HTTPException(404, "Send a message first")
+        history = conversation(conn, session_id, HISTORY_TURNS)
+        conn.execute("UPDATE messages SET escalated=1 WHERE id=?", (last["id"],))
+        ticket_id = open_ticket(conn, session_id, last["content"], last["category"] or "General",
+                                last["sentiment"] or "Neutral", history)
+        conn.execute("INSERT INTO messages (session_id, role, content) VALUES (?, 'assistant', ?)",
+                     (session_id, f"I've passed this to our team. Your ticket number is **#{ticket_id}** "
+                                  "and a team member will reply right here."))
+    return {"ticket_id": ticket_id}
+
+
+@app.post("/api/sessions/{session_id}/summary")
+def chat_summary(session_id: str):
+    with db() as conn:
+        conv = conversation(conn, session_id, 40)
+    if not conv:
+        raise HTTPException(404, "No conversation yet")
+    try:
+        return {"summary": support.summarize(conv)}
+    except Exception as e:
+        log.exception("summary failed")
+        raise HTTPException(502, "AI service temporarily unavailable") from e
 
 
 @app.post("/api/messages/{message_id}/rating")
@@ -196,7 +336,7 @@ def subscribe(body: SubscribeIn):
 def tickets(status: Literal["open", "resolved"] | None = None):
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, query, category, sentiment, status, created_at, first_reply_at, resolved_at FROM tickets WHERE ?1 IS NULL OR status=?1 ORDER BY id DESC", (status,)
+            "SELECT id, query, category, sentiment, status, priority, summary, created_at, first_reply_at, resolved_at FROM tickets WHERE ?1 IS NULL OR status=?1 ORDER BY id DESC", (status,)
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -246,15 +386,58 @@ def reply_ticket(ticket_id: int, body: ReplyIn):
 def suggest(ticket_id: int):
     with db() as conn:
         t = ticket_or_404(conn, ticket_id)
-        rows = conn.execute("SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 12",
-                            (t["session_id"],)).fetchall()
-    names = {"user": "Customer", "assistant": "Assistant", "agent": "Agent"}
-    conversation = "\n".join(f"{names[r['role']]}: {r['content']}" for r in reversed(rows))
+        conv = conversation(conn, t["session_id"], 12)
     try:
-        return {"draft": support.suggest_reply(conversation, t["category"], t["sentiment"])}
+        return {"draft": support.suggest_reply(conv, t["category"], t["sentiment"])}
     except Exception as e:
         log.exception("suggest reply failed")
         raise HTTPException(502, "AI service temporarily unavailable") from e
+
+
+@app.post("/api/tickets/{ticket_id}/typing", dependencies=staff)
+def agent_typing(ticket_id: int):
+    with db() as conn:
+        TYPING[(ticket_or_404(conn, ticket_id)["session_id"], "agent")] = time.monotonic()
+    return {"ok": True}
+
+
+@app.get("/api/tickets/{ticket_id}/status", dependencies=staff)
+def ticket_status(ticket_id: int):
+    with db() as conn:
+        return {"customer_typing": typing_now(ticket_or_404(conn, ticket_id)["session_id"], "customer")}
+
+
+INSIGHTS_TTL = 10 * 60
+_insights: dict = {}
+
+
+@app.get("/api/insights", dependencies=staff)
+def weekly_insights(refresh: bool = False):
+    """AI read of the last 7 days: top topics and trends. Cached so the dashboard doesn't call the model each load."""
+    if not refresh and _insights and time.monotonic() - _insights["at"] < INSIGHTS_TTL:
+        return _insights["data"]
+    with db() as conn:
+        rows = conn.execute("SELECT content FROM messages WHERE role='user' AND created_at >= datetime('now', '-7 days') "
+                            "ORDER BY id DESC LIMIT 80").fetchall()
+    if not rows:
+        return {"topics": [], "summary": None, "based_on": 0}
+    try:
+        topics, summary = support.insights("\n".join(r["content"][:300].replace("\n", " ") for r in rows))
+    except Exception as e:
+        log.exception("insights failed")
+        raise HTTPException(502, "AI service temporarily unavailable") from e
+    data = {"topics": topics, "summary": summary, "based_on": len(rows)}
+    _insights.update(at=time.monotonic(), data=data)
+    return data
+
+
+@app.get("/api/demo")
+def demo_login():
+    """Public demo: with DEMO_MODE=1 the sign-in page shows the agent password, so anyone can try the desk."""
+    token = os.getenv("AGENT_TOKEN")
+    if os.getenv("DEMO_MODE") != "1" or not token:
+        raise HTTPException(404, "Demo mode is off")
+    return {"token": token}
 
 
 @app.get("/api/integrations", dependencies=staff)

@@ -11,6 +11,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
+COPY kb/ ./kb/
 COPY --from=web /web/dist ./web/dist
 # Mount a persistent volume at /data so tickets and chats survive restarts.
 ENV SUPPORT_DB=/data/support.db

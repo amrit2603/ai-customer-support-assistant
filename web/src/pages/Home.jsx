@@ -1,29 +1,36 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { Bot, Globe, Headset, Receipt, Settings, Sparkles } from 'lucide-react'
+import { ArrowRight, AudioLines, Bot, BookOpen, Languages, ScanText, Sparkles, Waypoints } from 'lucide-react'
 import { DESKS, Select, RANGE_OPTIONS } from '../ui'
+import DitherField from '../kavyn/dither-field'
+import LiquidButton from '../kavyn/liquid-button'
 
-// Floating tiles around the hero, like the app-icon tiles in the design.
+// Floating tiles around the hero: one-colour ink tiles that match the dithered background.
 const TILES = [
-  { Icon: Headset, cls: 'left-[16%] top-[12%] h-16 w-16 bg-black text-white', size: 'h-7 w-7', delay: '0s' },
-  { Icon: Globe, cls: 'left-[4%] top-[40%] h-28 w-28 bg-black text-[#3dd6ff]', size: 'h-14 w-14', delay: '1s' },
-  { Icon: Settings, cls: 'left-[14%] bottom-[6%] h-28 w-28 bg-neutral-200 text-neutral-500', size: 'h-12 w-12', delay: '2s' },
-  { Icon: Receipt, cls: 'right-[12%] top-[14%] h-20 w-20 bg-[#8b3dff] text-white', size: 'h-9 w-9', delay: '1.5s' },
+  { Icon: Languages, cls: 'left-[14%] top-[12%] h-16 w-16 bg-black text-[#d8ff3d]', size: 'h-7 w-7', delay: '0s' },
+  { Icon: AudioLines, cls: 'left-[4%] top-[42%] h-24 w-24 bg-[#d8ff3d] text-black', size: 'h-11 w-11', delay: '1s' },
+  { Icon: ScanText, cls: 'left-[13%] bottom-[8%] h-20 w-20 bg-black text-white', size: 'h-9 w-9', delay: '2s' },
+  { Icon: BookOpen, cls: 'right-[12%] top-[14%] h-20 w-20 bg-white text-black', size: 'h-9 w-9', delay: '1.5s' },
+]
+
+const AI_FEATURES = [
+  [Languages, 'Any language'], [AudioLines, 'Voice input'], [ScanText, 'Reads screenshots'],
+  [BookOpen, 'Answers from help docs'], [Waypoints, 'Smart human handoff'],
 ]
 
 // Drop an illustration at web/public/hero.png to fill the big tile; until then it shows an icon.
 function HeroArt() {
   const [missing, setMissing] = useState(false)
   return missing
-    ? <Bot className="h-16 w-16 text-black" aria-hidden="true" />
+    ? <Bot className="h-16 w-16 text-white" aria-hidden="true" />
     : <img src="/hero.png" alt="" onError={() => setMissing(true)} className="h-full w-full rounded-3xl object-cover" />
 }
 
 const STEPS = [
-  ['01', 'Classify', 'Every message is sorted into Technical, Billing or General.'],
-  ['02', 'Read the mood', 'Sentiment analysis spots frustrated customers instantly.'],
-  ['03', 'Route', 'The query goes to the right specialist prompt, with conversation context.'],
-  ['04', 'Reply or escalate', 'Happy paths get an instant answer; upset customers get a human and a ticket.'],
+  ['01', 'Understand', 'One AI pass reads the topic, the mood and the language of every message.'],
+  ['02', 'Look it up', 'Relevant help articles are pulled in, so answers follow real policy, with sources.'],
+  ['03', 'Answer live', 'The reply streams in word by word, in your language, with follow-up suggestions.'],
+  ['04', 'Hand off', 'Upset customers get a human, a ticket and an AI summary waiting for the agent.'],
 ]
 
 const FAQ = [
@@ -31,33 +38,48 @@ const FAQ = [
   ['When will a human take over?', 'Whenever a message reads as negative or frustrated, it is escalated automatically and you get a ticket number.'],
   ['Does it remember the conversation?', 'Yes. Recent messages in your conversation are used as context for each reply.'],
   ['How do I rate an answer?', 'Use the thumbs up / down buttons under any reply. Ratings help the team improve answers.'],
+  ['Can I write in my own language or send a screenshot?', 'Yes. Write or speak in any language and the reply comes back in it. Attach a screenshot and the AI reads the error for you.'],
+  ['Can I try the Agent Desk?', 'Yes. Click Agent Login: the demo password is right there on the sign-in page.'],
   ['Will a real person reply to me?', 'Yes. Escalated chats get a ticket, and a support agent replies right inside the same chat window.'],
 ]
 
 function Hero({ go }) {
   return (
-    <section className="dots-light relative overflow-hidden">
-      {TILES.map(({ Icon, cls, size, delay }) => (
-        <span key={cls} aria-hidden="true" style={{ animationDelay: delay }} className={`tile absolute hidden animate-float md:flex ${cls}`}>
-          <Icon className={size} strokeWidth={1.75} />
+    <section className="relative">
+      <DitherField pattern="waves" dither="bayer8" pixel={4} cursor="ripple" intensity={0.85} contrast={1.2} speed={0.6}
+        className="min-h-[38rem] md:min-h-[44rem]">
+        {TILES.map(({ Icon, cls, size, delay }) => (
+          <span key={cls} aria-hidden="true" style={{ animationDelay: delay }} className={`tile absolute hidden animate-float md:flex ${cls}`}>
+            <Icon className={size} strokeWidth={1.75} />
+          </span>
+        ))}
+        <span style={{ animationDelay: '0.5s' }}
+          className="tile absolute bottom-[10%] right-[6%] hidden h-36 w-36 animate-float overflow-hidden bg-[#8b3dff] md:flex">
+          <HeroArt />
         </span>
-      ))}
-      <span style={{ animationDelay: '0.5s' }}
-        className="tile absolute bottom-[10%] right-[6%] hidden h-36 w-36 animate-float overflow-hidden bg-[#d8ff3d] md:flex">
-        <HeroArt />
-      </span>
-      <div className="relative mx-auto flex max-w-2xl flex-col items-center px-6 py-28 text-center md:py-40">
-        <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight md:text-7xl">
-          AI-Powered<br />Customer Support
-        </h1>
-        <p className="mt-6 max-w-sm text-neutral-500">
-          Instant answers for technical and billing questions, sentiment-aware routing, and a real human when it matters.
-        </p>
-        <div className="mt-8 flex gap-3">
-          <button onClick={() => go('/chat')} className="pill-dark px-10">Start a Chat</button>
-          <a href="#how" className="pill border border-black/10 bg-white hover:bg-neutral-100">How it works</a>
+        <div className="relative mx-auto flex max-w-2xl flex-col items-center py-16 text-center">
+          <span className="mb-5 inline-flex items-center gap-1.5 rounded-full bg-black px-3 py-1 font-mono text-xs text-[#d8ff3d]">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI SUPPORT, LIVE
+          </span>
+          <h1 className="text-5xl font-extrabold leading-[1.05] tracking-tight md:text-7xl">
+            AI-Powered<br />Customer Support
+          </h1>
+          <p className="mt-6 max-w-md rounded-xl bg-white/60 px-2 text-neutral-600 backdrop-blur-sm">
+            Streaming answers in any language, grounded in your help docs, with a real human the moment a customer gets upset.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <LiquidButton onClick={() => go('/chat')}>Start a chat <ArrowRight className="h-4 w-4" /></LiquidButton>
+            <a href="#/agent" className="pill border border-black/10 bg-white hover:bg-neutral-100">Try the Agent Desk</a>
+          </div>
+          <ul className="mt-6 flex flex-wrap justify-center gap-2 text-xs font-medium">
+            {AI_FEATURES.map(([Icon, label]) => (
+              <li key={label} className="flex items-center gap-1.5 rounded-full border border-black/10 bg-white/80 px-3 py-1 backdrop-blur">
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {label}
+              </li>
+            ))}
+          </ul>
         </div>
-      </div>
+      </DitherField>
     </section>
   )
 }

@@ -10,3 +10,5 @@ services:
         sync: false        # Render asks you for it when you create the Blueprint
       - key: AGENT_TOKEN
         generateValue: true  # random agent password; copy it from the Environment tab
+      - key: DEMO_MODE
+        value: "1"           # public demo: the agent password is shown on the sign-in page. Remove for real use.

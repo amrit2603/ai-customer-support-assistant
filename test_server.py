@@ -28,12 +28,12 @@ def test_clean_and_pick():
 
 def test_chat_answers_and_keeps_history(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "<think>x</think>Technical", "Neutral", "Try restarting it.")
+    use_fake_llm(monkeypatch, "<think>x</think>Technical | Neutral | English", "Try restarting it.")
     r = c.post("/api/chat", json={"session_id": "s1", "message": "My phone won't boot"}).json()
-    assert r == {"category": "Technical", "sentiment": "Neutral", "response": "Try restarting it.",
-                 "escalated": False, "ticket_id": None, "message_id": 2}
+    assert r == {"category": "Technical", "sentiment": "Neutral", "language": "English", "sources": [],
+                 "response": "Try restarting it.", "escalated": False, "ticket_id": None, "message_id": 2}
 
-    use_fake_llm(monkeypatch, "General", "Positive", "Glad to help!")
+    use_fake_llm(monkeypatch, "General | Positive | English", "Glad to help!")
     c.post("/api/chat", json={"session_id": "s1", "message": "thanks"})
     msgs = c.get("/api/sessions/s1/messages").json()
     assert [m["role"] for m in msgs] == ["user", "assistant", "user", "assistant"]
@@ -41,7 +41,7 @@ def test_chat_answers_and_keeps_history(tmp_path, monkeypatch):
 
 def test_negative_query_opens_ticket_and_stats(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "Billing", "Negative")
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
     r = c.post("/api/chat", json={"session_id": "s2", "message": "You overcharged me again!"}).json()
     assert r["escalated"] and r["ticket_id"] == 1
 
@@ -82,7 +82,7 @@ def test_staff_routes_fail_closed_without_configured_token(tmp_path, monkeypatch
 
 def test_rating_only_in_own_session_and_csat(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "General", "Positive", "Hello!")
+    use_fake_llm(monkeypatch, "General | Positive | English", "Hello!")
     mid = c.post("/api/chat", json={"session_id": "a", "message": "hi"}).json()["message_id"]
 
     bad = c.post(f"/api/messages/{mid}/rating", json={"session_id": "other", "rating": 1})
@@ -116,7 +116,7 @@ def test_old_database_gets_rating_column(tmp_path, monkeypatch):
 
 def test_public_stats_are_counts_only(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "Billing", "Neutral", "Sure.")
+    use_fake_llm(monkeypatch, "Billing | Neutral | English", "Sure.")
     c.post("/api/chat", json={"session_id": "p", "message": "invoice please"})
     assert c.get("/api/public-stats?range=week").json() == {"total": 1, "by_category": {"Billing": 1}}
 
@@ -139,7 +139,7 @@ def test_keep_alive_starts_only_on_render(tmp_path, monkeypatch):
 
 def test_agent_reply_reaches_customer_and_tracks_times(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "Billing", "Negative")
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
     c.post("/api/chat", json={"session_id": "cust", "message": "Charged twice!"})
 
     assert c.post("/api/tickets/1/reply", json={"message": "Refunded."}).status_code == 401
@@ -158,7 +158,7 @@ def test_agent_reply_reaches_customer_and_tracks_times(tmp_path, monkeypatch):
 
 def test_suggest_reply_uses_conversation(tmp_path, monkeypatch):
     c = client(tmp_path, monkeypatch)
-    use_fake_llm(monkeypatch, "Billing", "Negative")
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
     c.post("/api/chat", json={"session_id": "s", "message": "Charged twice!"})
     seen = {}
     monkeypatch.setattr(support, "suggest_reply",
@@ -176,10 +176,79 @@ def test_escalation_posts_webhook(tmp_path, monkeypatch):
         "T", (), {"start": lambda self: target()})())
     monkeypatch.setattr(server.urllib.request, "urlopen",
                         lambda req, timeout: sent.append(req) or type("R", (), {"close": lambda self: None})())
-    use_fake_llm(monkeypatch, "Billing", "Negative")
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
     c.post("/api/chat", json={"session_id": "w", "message": "Awful service"})
     assert len(sent) == 1 and sent[0].full_url == "https://hooks.example/x"
     payload = json.loads(sent[0].data)
     assert "ticket #1" in payload["text"] and "Awful service" not in payload["text"]
     assert payload["allowed_mentions"] == {"parse": []}
     assert c.get("/api/integrations", headers=AGENT).json() == {"webhook": True}
+
+
+def test_stream_answers_from_kb_in_customer_language(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    use_fake_llm(monkeypatch, "Billing | Neutral | Hindi", "Rifand 5-7 din.", "Kab tak?\n2. Kaise?\n- Kya?")
+    r = c.post("/api/chat/stream", json={"session_id": "k", "message": "refund for duplicate charge on my order"})
+    events = [json.loads(l) for l in r.text.splitlines()]
+    assert events[0] == {"type": "meta", "category": "Billing", "sentiment": "Neutral", "language": "Hindi",
+                         "sources": ["Refunds and double charges"], "escalated": False}
+    assert "".join(e["text"] for e in events if e["type"] == "token") == "Rifand 5-7 din."
+    assert events[-1] == {"type": "done", "response": "Rifand 5-7 din.", "followups": ["Kab tak?", "Kaise?", "Kya?"],
+                          "ticket_id": None, "message_id": 2}
+    m = c.get("/api/sessions/k/messages").json()
+    assert m[0]["language"] == "Hindi" and m[1]["sources"] == ["Refunds and double charges"]
+
+
+def test_stream_escalation_saves_brief(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice, wants refund.")
+    events = [json.loads(l) for l in c.post("/api/chat/stream", json={"session_id": "e", "message": "Charged twice!!"}).text.splitlines()]
+    assert events[0]["escalated"] and events[-1]["ticket_id"] == 1 and events[-1]["followups"] == []
+    t = c.get("/api/tickets", headers=AGENT).json()[0]
+    assert (t["priority"], t["summary"]) == ("High", "Charged twice, wants refund.")
+
+
+def test_image_is_validated_and_described(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    bad = c.post("/api/chat", json={"session_id": "i", "message": "see", "image": "https://evil/x.png"})
+    assert bad.status_code == 422
+    seen = {}
+    monkeypatch.setattr(support, "describe_image", lambda url: "Error 404 on login page")
+    monkeypatch.setattr(support, "run", lambda q, h: seen.update(q=q) or {
+        "category": "Technical", "sentiment": "Neutral", "language": "English", "sources": [],
+        "response": "ok", "escalated": False})
+    r = c.post("/api/chat", json={"session_id": "i", "message": "see", "image": "data:image/png;base64,iVBORw0KGgo="})
+    assert r.status_code == 200 and "Error 404 on login page" in seen["q"]
+    assert "screenshot attached" in c.get("/api/sessions/i/messages").json()[0]["content"]
+
+
+def test_talk_to_human_typing_and_status(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    assert c.post("/api/sessions/h/escalate").status_code == 404
+    use_fake_llm(monkeypatch, "Technical | Neutral | English", "Restart it.", "Low | Wants a human.")
+    c.post("/api/chat", json={"session_id": "h", "message": "app crashes"})
+    assert c.post("/api/sessions/h/escalate").json() == {"ticket_id": 1}
+    assert c.post("/api/sessions/h/escalate").json() == {"ticket_id": 1}  # no duplicate ticket
+    assert c.get("/api/sessions/h/status").json() == {"ticket": {"id": 1, "status": "open"}, "agent_typing": False}
+    assert c.post("/api/tickets/1/typing").status_code == 401
+    c.post("/api/tickets/1/typing", headers=AGENT)
+    assert c.get("/api/sessions/h/status").json()["agent_typing"]
+    c.post("/api/sessions/h/typing")
+    assert c.get("/api/tickets/1/status", headers=AGENT).json() == {"customer_typing": True}
+
+
+def test_summary_insights_and_demo(tmp_path, monkeypatch):
+    c = client(tmp_path, monkeypatch)
+    assert c.post("/api/sessions/z/summary").status_code == 404
+    use_fake_llm(monkeypatch, "General | Positive | English", "Hi!")
+    c.post("/api/chat", json={"session_id": "z", "message": "hello"})
+    use_fake_llm(monkeypatch, "- You said hello", "Topics: greetings; refunds\n- People are happy")
+    assert c.post("/api/sessions/z/summary").json() == {"summary": "- You said hello"}
+    assert c.get("/api/insights").status_code == 401
+    server._insights.clear()
+    i = c.get("/api/insights", headers=AGENT).json()
+    assert i == {"topics": ["greetings", "refunds"], "summary": "- People are happy", "based_on": 1}
+
+    assert c.get("/api/demo").status_code == 404
+    monkeypatch.setenv("DEMO_MODE", "1")
+    assert c.get("/api/demo").json() == {"token": "secret"}
