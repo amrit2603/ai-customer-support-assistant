@@ -1,11 +1,26 @@
-import { useEffect, useState } from 'react'
-import { CircleCheck, Clock, Code, Copy, LifeBuoy, LogOut, Send, Sparkles, Webhook } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight, CircleCheck, Clock, Code, Copy, Database, Eye, Mail, EyeOff, KeyRound, LifeBuoy, Lightbulb, LogOut, MessageSquareQuote,
+  RefreshCw, Send, Sparkles, Webhook,
+} from 'lucide-react'
 import { api } from '../api'
 import { Badge, RANGE_OPTIONS, SENTIMENT_STYLE, Select } from '../ui'
-import { Conversation } from './Chat'
+import LiquidButton from '../kavyn/liquid-button'
+import { Conversation, Markdown } from './Chat'
 
 const card = 'rounded-3xl border border-black/10 bg-white shadow-sm'
 const SLA_MINUTES = 30 // tickets waiting longer than this are flagged
+const THREAD_MS = 4000 // open ticket: new customer messages and "customer is typing"
+const PRIORITY_STYLE = { High: 'bg-rose-600 text-white', Medium: 'bg-amber-100 text-amber-800', Low: 'bg-neutral-200 text-neutral-700' }
+
+// One-click starting points an agent can edit before sending.
+const CANNED = [
+  ['Apology', "I'm really sorry about this, and thank you for your patience. I'm looking into it right now."],
+  ['Refund done', "I've issued a full refund to your original payment method. It usually shows within 5–7 business days."],
+  ['Need order #', 'Could you share your order number and the email used at checkout? Then I can sort this out straight away.'],
+  ['Escalated to eng', "I've passed this to our engineering team with all the details. I'll update you here within 24 hours."],
+  ['Fixed?', 'That should be fixed now. Could you try again and let me know if anything still looks wrong?'],
+]
 
 // How a human should handle an upset customer, per desk.
 const PLAYBOOK = {
@@ -34,6 +49,15 @@ function ReplyBox({ ticket, onSent }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const lastTyping = useRef(0)
+
+  function edit(value) {
+    setText(value)
+    if (Date.now() - lastTyping.current > 2500) { // the customer sees "Support team is typing"
+      lastTyping.current = Date.now()
+      api(`/tickets/${ticket.id}/typing`, { method: 'POST' }).catch(() => {})
+    }
+  }
 
   async function draft() {
     setBusy('draft'); setError('')
@@ -53,7 +77,15 @@ function ReplyBox({ ticket, onSent }) {
   return (
     <div className="mt-4 rounded-2xl border border-black/10 bg-neutral-50 p-3">
       <label htmlFor="reply" className="mb-1 block text-sm font-medium">Reply to customer</label>
-      <textarea id="reply" rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={4000}
+      <div className="mb-2 flex flex-wrap gap-1" aria-label="Canned replies">
+        {CANNED.map(([label, body]) => (
+          <button key={label} type="button" onClick={() => edit(text ? `${text}\n\n${body}` : body)}
+            className="flex items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1 text-xs hover:border-black/30">
+            <MessageSquareQuote className="h-3 w-3 text-neutral-400" aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </div>
+      <textarea id="reply" rows={4} value={text} onChange={(e) => edit(e.target.value)} maxLength={4000}
         placeholder="Write a reply, or let AI draft one for you to edit…"
         className="w-full resize-y rounded-xl border border-black/15 bg-white px-3 py-2 text-sm focus:border-black focus:outline-none" />
       {error && <p className="mt-1 text-sm text-rose-700" role="alert">{error}</p>}
@@ -92,11 +124,22 @@ function Tickets() {
   const [selected, setSelected] = useState(null)
   const [thread, setThread] = useState([])
   const [error, setError] = useState('')
+  const [customerTyping, setCustomerTyping] = useState(false)
 
   const load = () => api(`/tickets${status ? `?status=${status}` : ''}`).then(setTickets).catch((e) => setError(e.message))
   const loadThread = (id) => api(`/tickets/${id}/messages`).then(setThread).catch((e) => setError(e.message))
   useEffect(() => { load() }, [status])
-  useEffect(() => { if (selected) loadThread(selected.id) }, [selected?.id])
+  useEffect(() => {
+    if (!selected) return
+    loadThread(selected.id)
+    setCustomerTyping(false)
+    if (selected.status !== 'open') return
+    const t = setInterval(() => {
+      api(`/tickets/${selected.id}/messages`).then(setThread).catch(() => {})
+      api(`/tickets/${selected.id}/status`).then((s) => setCustomerTyping(s.customer_typing)).catch(() => {})
+    }, THREAD_MS)
+    return () => clearInterval(t)
+  }, [selected?.id, selected?.status])
 
   async function setTicketStatus(t, next) {
     try {
@@ -125,11 +168,13 @@ function Tickets() {
               <button onClick={() => setSelected(t)}
                 className={`w-full p-3 text-left hover:bg-neutral-50 ${selected?.id === t.id ? 'bg-neutral-100' : ''}`}>
                 <div className="flex items-center justify-between text-xs text-neutral-500">
-                  <span>#{t.id}</span>
+                  <span className="flex items-center gap-1.5">#{t.id}
+                    {t.priority && <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${PRIORITY_STYLE[t.priority]}`}>{t.priority}</span>}
+                  </span>
                   <Waiting t={t} />
                   <Badge className={t.status === 'open' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}>{t.status}</Badge>
                 </div>
-                <p className="mt-1 line-clamp-2 text-sm">{t.query}</p>
+                <p className="mt-1 line-clamp-2 text-sm">{t.summary || t.query}</p>
                 <div className="mt-1 flex gap-1"><Badge>{t.category}</Badge><Badge className={SENTIMENT_STYLE[t.sentiment]}>{t.sentiment}</Badge></div>
               </button>
             </li>
@@ -145,13 +190,27 @@ function Tickets() {
               <div>
                 <h2 className="text-lg font-bold">Ticket #{selected.id}</h2>
                 <p className="text-xs text-neutral-500">Opened {selected.created_at} UTC</p>
+                {selected.email && (
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-emerald-700">
+                    <Mail className="h-3 w-3" aria-hidden="true" /> Replies are also emailed to {selected.email}
+                  </p>
+                )}
               </div>
+              {selected.summary && (
+                <p className="flex w-full items-start gap-2 rounded-xl bg-[#f5efff] px-3 py-2 text-sm md:order-last">
+                  <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#8b3dff]" aria-hidden="true" />
+                  <span><span className="font-semibold">AI summary{selected.priority && ` · ${selected.priority} priority`}:</span> {selected.summary}</span>
+                </p>
+              )}
               <button onClick={() => setTicketStatus(selected, selected.status === 'open' ? 'resolved' : 'open')}
                 className="pill border border-black/15 py-2 hover:bg-neutral-100">
                 {selected.status === 'open' ? 'Mark resolved' : 'Reopen'}
               </button>
             </div>
-            <div className="max-h-[22rem] space-y-3 overflow-y-auto rounded-2xl bg-neutral-50 p-3"><Conversation messages={thread} /></div>
+            <div className="max-h-[22rem] space-y-3 overflow-y-auto rounded-2xl bg-neutral-50 p-3">
+              <Conversation messages={thread} />
+              {customerTyping && <p className="text-xs font-medium text-neutral-500">Customer is typing…</p>}
+            </div>
             <Playbook ticket={selected} />
             <ReplyBox ticket={selected} onSent={(resolved) => {
               loadThread(selected.id)
@@ -224,6 +283,42 @@ function Bars({ title, data, styles = {} }) {
   )
 }
 
+function Insights() {
+  const [data, setData] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const get = (refresh = false) => {
+    setBusy(true); setError('')
+    api(`/insights${refresh ? '?refresh=true' : ''}`).then(setData).catch((e) => setError(e.message)).finally(() => setBusy(false))
+  }
+  useEffect(() => { get() }, [])
+  return (
+    <div className="rounded-3xl border border-white/10 bg-[#0a0a0a] p-6 text-white shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 font-semibold"><Lightbulb className="h-4 w-4 text-[#d8ff3d]" aria-hidden="true" /> AI insights · last 7 days</h3>
+        <button onClick={() => get(true)} disabled={busy} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-neutral-400 hover:bg-white/10 hover:text-white disabled:opacity-50">
+          <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" /> Refresh
+        </button>
+      </div>
+      {error && <p className="mt-2 text-sm text-rose-400" role="alert">{error}</p>}
+      {!data && !error && <p className="mt-3 text-sm text-neutral-500">Reading this week's conversations…</p>}
+      {data && !data.summary && <p className="mt-3 text-sm text-neutral-500">No customer messages this week yet.</p>}
+      {data?.summary && (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <span className="text-xs text-neutral-500">Top topics</span>
+            {data.topics.map((t, i) => (
+              <span key={t} className="animate-rise rounded-full bg-[#d8ff3d] px-2.5 py-0.5 text-xs font-semibold text-black" style={{ animationDelay: `${i * 80}ms` }}>{t}</span>
+            ))}
+          </div>
+          <div className="mt-3 text-sm text-neutral-300"><Markdown>{data.summary}</Markdown></div>
+          <p className="mt-2 text-xs text-neutral-600">Based on {data.based_on} messages</p>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Analytics() {
   const [range, setRange] = useState('week')
   const [s, setS] = useState(null)
@@ -250,6 +345,7 @@ function Analytics() {
           </div>
         ))}
       </div>
+      <Insights />
       <DailyChart daily={s.daily} />
       <div className="grid gap-4 md:grid-cols-2">
         <Bars title="By category" data={s.by_category} styles={{ Technical: 'bg-[#ff4d2e]', Billing: 'bg-[#8b3dff]', General: 'bg-black' }} />
@@ -290,21 +386,92 @@ function Integrations() {
           </ol>
         )}
       </div>
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Mail className="h-4 w-4" aria-hidden="true" /> Email replies (Resend)</h3>
+        <p className="mt-1 text-sm text-neutral-500">Customers with an open ticket can ask for an email copy of your reply.</p>
+        <p className="mt-3 text-sm">Status: {info == null ? '…' : info.email
+          ? <span className="font-semibold text-emerald-700">Connected</span>
+          : <span className="font-semibold text-neutral-500">Not connected: add <code>RESEND_API_KEY</code> and <code>RESEND_FROM</code></span>}</p>
+      </div>
+      <div className={`${card} p-6`}>
+        <h3 className="flex items-center gap-2 font-semibold"><Database className="h-4 w-4" aria-hidden="true" /> Database</h3>
+        <p className="mt-1 text-sm text-neutral-500">Chats, tickets and ratings.</p>
+        <p className="mt-3 text-sm">Status: {info == null ? '…' : info.database === 'postgres'
+          ? <span className="font-semibold text-emerald-700">Postgres (Neon): data survives deploys</span>
+          : <span className="font-semibold text-amber-700">SQLite: resets on each deploy. Add <code>DATABASE_URL</code> to keep data.</span>}</p>
+      </div>
+    </div>
+  )
+}
+
+const GLYPHS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+
+// Demo password: hidden as dots, then "decoded" one character at a time when revealed.
+function DemoPassword({ token, onUse }) {
+  const [shown, setShown] = useState(0) // characters decoded so far; -1 = hidden
+  const [noise, setNoise] = useState('')
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  useEffect(() => {
+    if (shown <= 0 || shown >= token.length) return
+    const t = setTimeout(() => setShown(shown + 1), 28)
+    return () => clearTimeout(t)
+  }, [shown])
+  useEffect(() => {
+    if (shown <= 0 || shown >= token.length) return
+    const t = setInterval(() => setNoise([...token].map(() => GLYPHS[Math.floor(Math.random() * GLYPHS.length)]).join('')), 40)
+    return () => clearInterval(t)
+  }, [shown > 0 && shown < token.length])
+  const open = shown > 0
+  const text = open ? token.slice(0, shown) + noise.slice(shown) : '•'.repeat(Math.min(token.length, 18))
+  return (
+    <div className="rounded-2xl border border-dashed border-[#8b3dff]/50 bg-[#f5efff] p-4">
+      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#6b21d8]">
+        <KeyRound className="h-3.5 w-3.5" aria-hidden="true" /> Demo access
+      </p>
+      <p className="mt-1 text-sm text-neutral-600">This is a public demo. Anyone can sign in with this password.</p>
+      <div className="mt-3 flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded-lg bg-black px-3 py-2 font-mono text-sm tracking-wider text-[#d8ff3d]" aria-live="polite">
+          {text}
+        </code>
+        <button type="button" onClick={() => setShown(open ? 0 : still ? token.length : 1)} aria-label={open ? 'Hide password' : 'Reveal password'}
+          className="rounded-lg border border-black/10 bg-white p-2 hover:border-black/30">
+          {open ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+        </button>
+      </div>
+      {open && shown >= token.length && (
+        <button type="button" onClick={onUse} className="mt-2 flex animate-rise items-center gap-1 text-sm font-semibold text-[#6b21d8] hover:underline">
+          Use this password <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      )}
     </div>
   )
 }
 
 function SignIn({ onToken, rejected }) {
   const [input, setInput] = useState('')
+  const [show, setShow] = useState(false)
+  const [demo, setDemo] = useState(null)
+  useEffect(() => { api('/demo').then((d) => setDemo(d.token)).catch(() => {}) }, [])
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onToken(input) }} className={`${card} mx-auto mt-10 max-w-sm space-y-3 p-8`}>
-      <h1 className="text-2xl font-bold">Agent sign-in</h1>
-      <p className="text-sm text-neutral-500">Tickets and analytics are for the support team.</p>
-      <label htmlFor="token" className="block text-sm font-medium">Agent token</label>
-      <input id="token" type="password" value={input} onChange={(e) => setInput(e.target.value)} autoComplete="current-password"
-        className="w-full rounded-xl border border-black/15 px-4 py-2.5 focus:border-black focus:outline-none" />
-      {rejected && <p className="text-sm text-rose-700" role="alert">Invalid agent token.</p>}
-      <button disabled={!input} className="pill-dark w-full">Continue</button>
+    <form onSubmit={(e) => { e.preventDefault(); if (input) onToken(input) }} className={`${card} mx-auto mt-10 max-w-sm space-y-4 p-8`}>
+      <div>
+        <h1 className="text-2xl font-bold">Agent sign-in</h1>
+        <p className="text-sm text-neutral-500">Tickets, AI insights and analytics for the support team.</p>
+      </div>
+      {demo && <DemoPassword token={demo} onUse={() => { setInput(demo); setShow(true) }} />}
+      <div>
+        <label htmlFor="token" className="mb-1 block text-sm font-medium">Agent password</label>
+        <div className="relative">
+          <input id="token" type={show ? 'text' : 'password'} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="current-password"
+            className="w-full rounded-xl border border-black/15 py-2.5 pl-4 pr-11 font-mono focus:border-black focus:outline-none" />
+          <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-neutral-400 hover:text-black">
+            {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+      {rejected && <p className="text-sm text-rose-700" role="alert">Invalid agent password.</p>}
+      <div className="flex justify-center"><LiquidButton type="submit" disabled={!input} className="h-20 w-full">Sign in <ArrowRight className="h-4 w-4" /></LiquidButton></div>
     </form>
   )
 }

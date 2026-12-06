@@ -23,3 +23,22 @@ export function sessionId(reset = false) {
   }
   return id
 }
+
+// POST that reads an NDJSON stream, calling onEvent for each line as it arrives.
+export async function stream(path, body, onEvent) {
+  const res = await fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (!res.ok) {
+    const d = (await res.json().catch(() => ({}))).detail
+    throw new Error(typeof d === 'string' ? d : `Request failed (${res.status})`)
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += value
+    const parts = buf.split('\n')
+    buf = parts.pop()
+    for (const line of parts) if (line.trim()) onEvent(JSON.parse(line))
+  }
+}

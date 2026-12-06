@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Cookie, MessageCircle, X } from 'lucide-react'
+import { ArrowRight, Check, Cookie, MessageCircle, Moon, Sun, X } from 'lucide-react'
 import { api } from './api'
 import { Logo } from './ui'
 import Home from './pages/Home'
@@ -12,6 +12,21 @@ const REPO = 'https://github.com/amrit2603/ai-customer-support-assistant'
 function readRoute() {
   const h = location.hash.slice(1)
   return h.startsWith('/') ? h : '/'
+}
+
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  function flip() {
+    document.documentElement.classList.toggle('dark', !dark)
+    localStorage.setItem('theme', dark ? 'light' : 'dark')
+    setDark(!dark)
+  }
+  return (
+    <button onClick={flip} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      className="rounded-xl p-2.5 hover:bg-black/5">
+      {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    </button>
+  )
 }
 
 function Nav({ route, go }) {
@@ -37,7 +52,10 @@ function Nav({ route, go }) {
             })}
           </ul>
         </div>
-        <button onClick={() => go('/agent')} className="pill-dark">Agent Login</button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <button onClick={() => go('/agent')} className="pill-dark">Agent Login</button>
+        </div>
       </nav>
     </header>
   )
@@ -68,7 +86,7 @@ function Footer() {
       <div className="relative mx-auto grid max-w-6xl gap-10 px-6 py-14 md:grid-cols-[1fr_1fr_auto_1fr]">
         <div className="space-y-4">
           <p>©{new Date().getFullYear()} SUPPORTAI</p>
-          <p className="text-neutral-400">BUILT WITH LANGGRAPH + GROQ</p>
+          <p className="text-neutral-400">BUILT WITH LANGGRAPH + GROQ · UI BITS FROM KAVYNUI</p>
           <a href={REPO} className="inline-block underline-offset-4 hover:underline">VIEW SOURCE ↗</a>
         </div>
 

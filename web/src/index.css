@@ -2,6 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Theme tokens. The dither hero reads --bg/--tx (hex only) and repaints when the html class flips. */
+:root { --bg: #f1f1f1; --tx: #a8a8a8; --acc: #0a0a0a; --acc-fg: #ffffff; color-scheme: light; }
+html.dark { --bg: #050505; --tx: #5f7a12; --acc: #d8ff3d; --acc-fg: #000000; color-scheme: dark; }
+
 @layer components {
   .dots-light { background-color: #f1f1f1; background-image: radial-gradient(#c9c9c9 1px, transparent 1px); background-size: 18px 18px; }
   .dots-dark { background-color: #050505; background-image: radial-gradient(#2a2a2a 1px, transparent 1px); background-size: 18px 18px; }
@@ -12,4 +16,27 @@
   .tile { @apply flex items-center justify-center rounded-3xl shadow-2xl; }
 }
 
-@media (prefers-reduced-motion: reduce) { .animate-float { animation: none; } }
+/* Dark mode: the dark sections already are dark; these remap the light surfaces. */
+html.dark body { background: #050505; color: #e5e5e5; }
+html.dark .dots-light { background-color: #0b0b0b; background-image: radial-gradient(#262626 1px, transparent 1px); }
+html.dark .bg-white { background-color: #141414; }
+html.dark .bg-neutral-50, html.dark .bg-neutral-100 { background-color: #1c1c1c; }
+html.dark .bg-neutral-200 { background-color: #262626; }
+html.dark .bg-white\/60, html.dark .bg-white\/80 { background-color: rgb(10 10 10 / .7); }
+html.dark .text-neutral-600, html.dark .text-neutral-700 { color: #b5b5b5; }
+html.dark .hover\:bg-neutral-50:hover, html.dark .hover\:bg-neutral-100:hover, html.dark .hover\:bg-black\/5:hover { background-color: #262626; }
+html.dark .bg-\[\#f1f1f1\]\/85 { background-color: rgb(5 5 5 / .85); }
+html.dark .text-black, html.dark .hover\:text-black:hover { color: #f5f5f5; }
+html.dark .border-black\/5, html.dark .border-black\/10, html.dark .border-black\/15, html.dark .divide-black\/5 > * + * { border-color: rgb(255 255 255 / .12); }
+html.dark .hover\:border-black\/30:hover, html.dark .focus\:border-black:focus { border-color: rgb(255 255 255 / .4); }
+html.dark .pill-dark { background: #d8ff3d; color: #000; }
+html.dark .pill-dark:hover { background: #c4ec22; }
+html.dark .bg-black.text-white { background: #d8ff3d; color: #000; }
+html.dark .bg-emerald-50 { background-color: #052e1c; }
+html.dark .bg-amber-50 { background-color: #2b1d04; }
+html.dark .text-amber-900 { color: #fde68a; }
+html.dark .bg-\[\#f5efff\] { background-color: #1e1033; }
+html.dark input, html.dark textarea, html.dark select { color: #f5f5f5; }
+html.dark ::placeholder { color: #737373; }
+
+@media (prefers-reduced-motion: reduce) { .animate-float, .animate-rise { animation: none; } }

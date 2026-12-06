@@ -7,6 +7,10 @@
     <meta name="description" content="AI customer support that classifies, understands sentiment, answers instantly and escalates to humans when it matters." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="theme-color" content="#000000" />
+    <script>
+      // set the theme before first paint so dark mode never flashes light
+      try { const t = localStorage.getItem("theme"); if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark") } catch {}
+    </script>
     <meta property="og:title" content="SupportAI · AI Customer Support" />
     <meta property="og:description" content="Instant answers, sentiment-aware routing, and a human when it matters." />
     <meta property="og:url" content="https://support.amritkumar.dev/" />

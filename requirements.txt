@@ -7,3 +7,4 @@ langchain-groq
 python-dotenv
 pytest
 httpx
+psycopg[binary]
