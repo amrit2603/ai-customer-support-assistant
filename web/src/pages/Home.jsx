@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { Bot, Globe, Headset, Receipt, Settings } from 'lucide-react'
+import { Bot, Globe, Headset, Receipt, Settings, Sparkles } from 'lucide-react'
 import { DESKS, Select, RANGE_OPTIONS } from '../ui'
 
 // Floating tiles around the hero, like the app-icon tiles in the design.
@@ -62,6 +62,31 @@ function Hero({ go }) {
   )
 }
 
+// Types out each line, pauses, then moves to the next; reduced-motion users get whole lines.
+function Ticker({ lines }) {
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const [i, setI] = useState(0)
+  const [n, setN] = useState(still ? Infinity : 0)
+  useEffect(() => {
+    const line = lines[i]
+    const t = setTimeout(() => {
+      if (n < line.length) setN(n + 1)
+      else { setI((i + 1) % lines.length); setN(still ? Infinity : 0) }
+    }, n < line.length ? 45 : 2200)
+    return () => clearTimeout(t)
+  }, [i, n])
+  return (
+    <span className="absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-2xl bg-white/90 px-3 py-2 text-left text-sm font-medium text-black shadow-lg backdrop-blur">
+      <Sparkles className="h-4 w-4 shrink-0 text-[#8b3dff]" aria-hidden="true" />
+      <span className="min-h-[1.25rem]" aria-hidden="true">
+        {lines[i].slice(0, n)}
+        <span className="ml-0.5 inline-block h-4 w-0.5 animate-pulse bg-black align-middle" />
+      </span>
+      <span className="sr-only">{lines.join('. ')}</span>
+    </span>
+  )
+}
+
 function Desks({ go }) {
   const [range, setRange] = useState('day')
   const [counts, setCounts] = useState(null)
@@ -81,7 +106,8 @@ function Desks({ go }) {
             <button key={d.key} onClick={() => go('/chat', d.sample)}
               className="group rounded-2xl border border-white/15 bg-black p-3 text-left transition hover:-translate-y-1 hover:border-white/40">
               <div className={`relative flex aspect-[4/3.4] items-center justify-center overflow-hidden rounded-xl ${d.bg} ${d.pattern}`}>
-                <d.Icon className="h-28 w-28 text-white drop-shadow-2xl transition group-hover:scale-110" strokeWidth={1.5} aria-hidden="true" />
+                <d.Icon className="-mt-8 h-28 w-28 animate-float text-white drop-shadow-2xl transition group-hover:scale-110" strokeWidth={1.5} aria-hidden="true" />
+                <Ticker lines={d.lines} />
               </div>
               <div className="py-5 text-center">
                 <h3 className="text-2xl font-semibold text-neutral-200">{d.title}</h3>
