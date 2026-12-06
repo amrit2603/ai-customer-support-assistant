@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Check, Cookie, MessageCircle, Moon, Sun, X } from 'lucide-react'
+import { ArrowRight, Check, MessageCircle, Moon, Sun, X } from 'lucide-react'
 import { api } from './api'
 import { Logo } from './ui'
 import Home from './pages/Home'
@@ -30,13 +30,13 @@ function ThemeToggle() {
 }
 
 function Nav({ route, go }) {
-  const links = [['/', 'Home'], ['/chat', 'Chat'], ['#how', 'How it works'], ['#faq', 'FAQ']]
+  const links = [['/', 'Home'], ['/chat', 'Chat'], ['#features', 'Features'], ['#how', 'How it works'], ['#faq', 'FAQ']]
   return (
     <header className="sticky top-0 z-30 border-b border-black/5 bg-[#f1f1f1]/85 backdrop-blur">
       <nav className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4" aria-label="Main">
         <div className="flex items-center gap-6">
           <a href="#/" aria-label="SupportAI home" className="flex items-center gap-2">
-            <Logo /><span className="hidden font-extrabold tracking-tight sm:inline">SupportAI</span>
+            <Logo className="h-8 w-8" /><span className="hidden font-extrabold tracking-tight sm:inline">SupportAI</span>
           </a>
           <ul className="flex gap-1 text-sm font-medium">
             {links.map(([to, label]) => {
@@ -44,7 +44,7 @@ function Nav({ route, go }) {
               return (
                 <li key={to}>
                   <a href={to.startsWith('#') ? to : `#${to}`} aria-current={active ? 'page' : undefined}
-                    className={`rounded-lg px-2.5 py-1.5 ${active ? 'text-[#2f3cff]' : 'hover:bg-black/5'} ${to.startsWith('#') ? 'hidden md:inline' : ''}`}>
+                    className={`rounded-lg px-2.5 py-1.5 ${active ? 'bg-black/5 font-semibold' : 'text-neutral-600 hover:bg-black/5 hover:text-black'} ${to.startsWith('#') ? 'hidden md:inline' : ''}`}>
                     {label}
                   </a>
                 </li>
@@ -54,7 +54,7 @@ function Nav({ route, go }) {
         </div>
         <div className="flex items-center gap-1">
           <ThemeToggle />
-          <button onClick={() => go('/agent')} className="pill-dark">Agent Login</button>
+          <button onClick={() => go('/agent')} className="pill-dark whitespace-nowrap px-3 sm:px-5">Agent Login</button>
         </div>
       </nav>
     </header>
@@ -79,11 +79,8 @@ function Footer() {
   }
 
   return (
-    <footer className="dots-dark relative overflow-hidden border-t border-white/10 font-mono text-xs text-white">
-      <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 select-none text-center text-[9rem] font-black leading-none tracking-tighter text-white/[0.04] md:text-[14rem]">
-        SUPPORT
-      </span>
-      <div className="relative mx-auto grid max-w-6xl gap-10 px-6 py-14 md:grid-cols-[1fr_1fr_auto_1fr]">
+    <footer className="dots-dark border-t border-white/10 font-mono text-xs text-white">
+      <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 md:grid-cols-3">
         <div className="space-y-4">
           <p>©{new Date().getFullYear()} SUPPORTAI</p>
           <p className="text-neutral-400">BUILT WITH LANGGRAPH + GROQ · UI BITS FROM KAVYNUI</p>
@@ -99,15 +96,6 @@ function Footer() {
           </div>
           {sub && <p className="text-neutral-400" role="status">{sub}</p>}
         </form>
-
-        <div className="hidden justify-center md:flex" aria-hidden="true">
-          <div className="-mb-14 flex flex-col items-center">
-            <span className="flex h-24 w-24 animate-float items-center justify-center rounded-3xl bg-[#d8ff3d] text-black shadow-[0_20px_40px_rgba(216,255,61,.25)]">
-              <Cookie className="h-12 w-12" strokeWidth={1.5} />
-            </span>
-            <span className="mt-2 h-16 w-32 rounded-t-3xl bg-gradient-to-b from-neutral-800 to-black" />
-          </div>
-        </div>
 
         <div className="space-y-3">
           <p>COOKIES POLICY</p>

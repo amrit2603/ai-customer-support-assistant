@@ -26,7 +26,8 @@ html.dark .bg-white\/60, html.dark .bg-white\/80 { background-color: rgb(10 10 1
 html.dark .text-neutral-600, html.dark .text-neutral-700 { color: #b5b5b5; }
 html.dark .hover\:bg-neutral-50:hover, html.dark .hover\:bg-neutral-100:hover, html.dark .hover\:bg-black\/5:hover { background-color: #262626; }
 html.dark .bg-\[\#f1f1f1\]\/85 { background-color: rgb(5 5 5 / .85); }
-html.dark .text-black, html.dark .hover\:text-black:hover { color: #f5f5f5; }
+/* lime surfaces keep black text in both themes */
+html.dark .text-black:not([class*="bg-[#d8ff3d]"]), html.dark .hover\:text-black:hover { color: #f5f5f5; }
 html.dark .border-black\/5, html.dark .border-black\/10, html.dark .border-black\/15, html.dark .divide-black\/5 > * + * { border-color: rgb(255 255 255 / .12); }
 html.dark .hover\:border-black\/30:hover, html.dark .focus\:border-black:focus { border-color: rgb(255 255 255 / .4); }
 html.dark .pill-dark { background: #d8ff3d; color: #000; }

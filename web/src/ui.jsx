@@ -8,20 +8,17 @@ export const SENTIMENT_STYLE = {
 
 export const DESKS = [
   {
-    key: 'Technical', title: 'Technical Desk', Icon: Wrench, bg: 'bg-[#ff4d2e]',
-    pattern: 'bg-[linear-gradient(rgba(255,255,255,.15)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.15)_1px,transparent_1px)] bg-[size:28px_28px]',
+    key: 'Technical', title: 'Technical Desk', Icon: Wrench, chip: 'bg-[#ff4d2e]/15 text-[#ff7a5c]',
     blurb: 'Devices, apps, logins and bugs.',
     lines: ['Step-by-step fixes in seconds', 'Remembers what you already tried', 'Stuck? A human engineer steps in'], sample: "My phone won't turn on after the update",
   },
   {
-    key: 'Billing', title: 'Billing Desk', Icon: Receipt, bg: 'bg-[#8b3dff]',
-    pattern: 'bg-[radial-gradient(circle_at_30%_20%,rgba(120,255,200,.55),transparent_45%)]',
+    key: 'Billing', title: 'Billing Desk', Icon: Receipt, chip: 'bg-[#8b3dff]/20 text-[#b48bff]',
     blurb: 'Invoices, refunds and payments.',
     lines: ['Invoices and refunds, explained', 'Senses frustration, escalates fast', 'Your ticket number, instantly'], sample: 'Can I get an invoice for my last purchase?',
   },
   {
-    key: 'General', title: 'General Desk', Icon: MessagesSquare, bg: 'bg-[#1d1d1d]',
-    pattern: 'bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.06)_0_2px,transparent_2px_14px)]',
+    key: 'General', title: 'General Desk', Icon: MessagesSquare, chip: 'bg-white/10 text-white',
     blurb: 'Orders, launches and everything else.',
     lines: ['Ask anything, any hour', 'Answers you can skim', 'Rate every reply to make it smarter'], sample: 'When does the new model launch?',
   },

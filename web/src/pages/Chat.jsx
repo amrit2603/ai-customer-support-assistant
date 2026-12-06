@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import {
-  BookOpen, Check, Download, Mail, Headset, ImagePlus, Languages, Mic, MicOff, NotebookPen, RotateCcw, Send,
+  BookOpen, Check, Download, Gauge, Mail, Headset, ImagePlus, Languages, Mic, MicOff, NotebookPen, RotateCcw, Send,
   ThumbsDown, ThumbsUp, UserRound, X,
 } from 'lucide-react'
 import { api, sessionId, stream } from '../api'
@@ -86,13 +86,12 @@ export function Conversation({ messages, onRate }) {
 const SCORE = { Negative: 0, Neutral: 50, Positive: 100 }
 function MoodMeter({ messages }) {
   const recent = messages.filter((m) => m.role === 'user' && m.sentiment).slice(-4)
-  if (!recent.length) return null
-  const score = Math.round(recent.reduce((s, m) => s + SCORE[m.sentiment], 0) / recent.length)
-  const label = score < 34 ? 'Upset' : score < 67 ? 'Calm' : 'Happy'
+  const score = recent.length ? Math.round(recent.reduce((s, m) => s + SCORE[m.sentiment], 0) / recent.length) : 50
+  const label = !recent.length ? 'Waiting' : score < 34 ? 'Upset' : score < 67 ? 'Calm' : 'Happy'
   return (
-    <div className="hidden items-center gap-2 text-xs text-neutral-500 sm:flex" title="How the conversation feels, from your last messages">
-      <span>Mood</span>
-      <span className="relative h-1.5 w-20 rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-400" role="meter"
+    <div className="ml-auto flex items-center gap-2 text-xs text-neutral-500" title="How the conversation feels, from your last messages">
+      <span className="hidden sm:inline">Mood</span>
+      <span className={`relative h-1.5 w-14 rounded-full bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-400 sm:w-20 ${recent.length ? '' : 'opacity-40'}`} role="meter"
         aria-label="Conversation mood" aria-valuemin={0} aria-valuemax={100} aria-valuenow={score} aria-valuetext={label}>
         <span className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-black shadow transition-all duration-700"
           style={{ left: `${score}%` }} />
@@ -286,15 +285,15 @@ export default function Chat({ initial = '', compact = false }) {
 
   return (
     <div className={`flex flex-col overflow-hidden rounded-3xl border border-black/10 bg-white shadow-xl ${compact ? 'h-[32rem]' : 'h-[calc(100vh-11rem)] min-h-[28rem]'}`}>
-      <div className="flex items-center justify-between gap-3 border-b border-black/10 px-5 py-3">
+      <div className="flex items-center justify-between gap-2 border-b border-black/10 px-3 py-3 sm:gap-3 sm:px-5">
         <div className="flex items-center gap-2.5">
           <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-black text-[#d8ff3d]">
             <Headset className="h-5 w-5" aria-hidden="true" />
             <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" aria-hidden="true" />
           </span>
           <div className="leading-tight">
-            <p className="font-semibold">Support Assistant</p>
-            <p className="text-xs text-neutral-400">
+            <p className="whitespace-nowrap font-semibold">Support Assistant</p>
+            <p className={`text-xs text-neutral-400 ${ticket ? "" : "hidden sm:block"}`}>
               {ticket ? (
                 <span className={`inline-flex items-center gap-1 font-medium ${ticket.status === 'open' ? 'text-amber-600' : 'text-emerald-600'}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${ticket.status === 'open' ? 'animate-pulse bg-amber-500' : 'bg-emerald-500'}`} />
@@ -307,7 +306,7 @@ export default function Chat({ initial = '', compact = false }) {
         <MoodMeter messages={messages} />
         <button onClick={() => { setMessages([]); setError(''); setFollowups([]); setSummary(null); setStatus({ ticket: null, agent_typing: false }); setSid(sessionId(true)) }}
           className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-neutral-500 hover:bg-neutral-100">
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> New chat
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> <span className="sr-only sm:not-sr-only">New chat</span>
         </button>
       </div>
 
@@ -325,21 +324,22 @@ export default function Chat({ initial = '', compact = false }) {
 
       <div className="dots-light flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         {summary && (
-          <div className="relative rounded-2xl border border-[#8b3dff]/30 bg-[#f5efff] p-4 text-sm">
+          <div className="relative rounded-2xl border border-black/10 bg-white p-4 text-sm">
             <button onClick={() => setSummary(null)} aria-label="Close summary" className="absolute right-2 top-2 rounded p-1 hover:bg-black/5"><X className="h-3.5 w-3.5" /></button>
             <p className="mb-1 font-semibold">Chat summary</p>
             <Markdown>{summary}</Markdown>
           </div>
         )}
         {messages.length === 0 && !busy && (
-          <div className="mx-auto mt-6 max-w-md text-center">
-            <span className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-black text-[#d8ff3d]">
-              <Headset className="h-7 w-7" aria-hidden="true" />
-            </span>
-            <p className="text-2xl font-bold">How can we help?</p>
-            <p className="mt-1 flex items-center justify-center gap-1 text-sm text-neutral-500">
-              <Languages className="h-4 w-4" aria-hidden="true" /> Write, speak or attach a screenshot, in any language.
-            </p>
+          <div className="mx-auto mt-4 max-w-md text-center">
+            <p className="text-xl font-semibold tracking-tight">How can we help?</p>
+            <ul className="mt-3 flex flex-wrap justify-center gap-1.5 text-xs text-neutral-600">
+              {[[Languages, 'Any language'], [Mic, 'Speak'], [ImagePlus, 'Attach a screenshot'], [Gauge, 'Mood meter'], [UserRound, 'Talk to a human']].map(([Icon, t]) => (
+                <li key={t} className="flex items-center gap-1 rounded-full border border-black/10 bg-white px-2.5 py-1">
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {t}
+                </li>
+              ))}
+            </ul>
             <div className="mt-4 flex flex-col gap-2">
               {DESKS.map((d) => (
                 <button key={d.key} onClick={() => send(d.sample)}
@@ -366,7 +366,7 @@ export default function Chat({ initial = '', compact = false }) {
           <div className="flex flex-wrap gap-2 pt-1">
             {followups.map((f) => (
               <button key={f} onClick={() => send(f)}
-                className="rounded-full border border-[#8b3dff]/40 bg-white px-3 py-1 text-left text-xs font-medium text-[#6b21d8] transition hover:bg-[#8b3dff] hover:text-white">
+                className="rounded-full border border-black/15 bg-white px-3 py-1 text-left text-xs font-medium transition hover:border-black/40">
                 {f}
               </button>
             ))}
