@@ -10,17 +10,20 @@ export const DESKS = [
   {
     key: 'Technical', title: 'Technical Desk', Icon: Wrench, bg: 'bg-[#ff4d2e]',
     pattern: 'bg-[linear-gradient(rgba(255,255,255,.15)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.15)_1px,transparent_1px)] bg-[size:28px_28px]',
-    blurb: 'Devices, apps, logins and bugs.', sample: "My phone won't turn on after the update",
+    blurb: 'Devices, apps, logins and bugs.',
+    lines: ['Step-by-step fixes in seconds', 'Remembers what you already tried', 'Stuck? A human engineer steps in'], sample: "My phone won't turn on after the update",
   },
   {
     key: 'Billing', title: 'Billing Desk', Icon: Receipt, bg: 'bg-[#8b3dff]',
     pattern: 'bg-[radial-gradient(circle_at_30%_20%,rgba(120,255,200,.55),transparent_45%)]',
-    blurb: 'Invoices, refunds and payments.', sample: 'Can I get an invoice for my last purchase?',
+    blurb: 'Invoices, refunds and payments.',
+    lines: ['Invoices and refunds, explained', 'Senses frustration, escalates fast', 'Your ticket number, instantly'], sample: 'Can I get an invoice for my last purchase?',
   },
   {
     key: 'General', title: 'General Desk', Icon: MessagesSquare, bg: 'bg-[#1d1d1d]',
     pattern: 'bg-[repeating-linear-gradient(45deg,rgba(255,255,255,.06)_0_2px,transparent_2px_14px)]',
-    blurb: 'Orders, launches and everything else.', sample: 'When does the new model launch?',
+    blurb: 'Orders, launches and everything else.',
+    lines: ['Ask anything, any hour', 'Answers you can skim', 'Rate every reply to make it smarter'], sample: 'When does the new model launch?',
   },
 ]
 
