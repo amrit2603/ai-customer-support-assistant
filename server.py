@@ -109,13 +109,14 @@ def notify_escalation(ticket_id: int, category: str):
 
 
 def email_enabled() -> bool:
-    return bool(os.getenv("RESEND_API_KEY"))
+    # Never with DEMO_MODE: the agent password is public then, and anyone could send any text to any address.
+    return bool(os.getenv("RESEND_API_KEY")) and os.getenv("DEMO_MODE") != "1"
 
 
 def email_reply(to: str | None, ticket_id: int, message: str):
     """Email the customer a copy of an agent reply through Resend, if they opted in and a key is set."""
     key = os.getenv("RESEND_API_KEY")
-    if not key or not to:
+    if not email_enabled() or not to:
         return
     site = (os.getenv("PUBLIC_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
     text = (f"Our support team replied to your ticket #{ticket_id}:\n\n{message}\n\n"
@@ -375,6 +376,8 @@ def ask_for_human(session_id: str):
 @app.post("/api/sessions/{session_id}/email")
 def email_me(session_id: str, body: SubscribeIn):
     """Customer opts in to an email copy of agent replies on their open ticket."""
+    if not email_enabled():
+        raise HTTPException(404, "Email replies are off")
     with db() as conn:
         if not conn.execute("UPDATE tickets SET email=? WHERE session_id=? AND status='open'",
                             (body.email.lower(), session_id)).rowcount:

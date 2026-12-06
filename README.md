@@ -87,7 +87,7 @@ For frontend development run `npm run dev` in `web/` (proxies `/api` to port 800
 | `GROQ_VISION_MODEL` | Screenshot model, default `qwen/qwen3.8-27b`. |
 | `ESCALATION_WEBHOOK_URL` | Slack or Discord incoming webhook; every escalation posts there. |
 | `DATABASE_URL` | Postgres URL (for example [Neon](https://neon.tech), free). Chats and tickets then survive restarts and deploys. Without it the app uses SQLite. |
-| `RESEND_API_KEY` | [Resend](https://resend.com) key. Customers with an open ticket can ask for an email copy of agent replies. |
+| `RESEND_API_KEY` | [Resend](https://resend.com) key. Customers with an open ticket can ask for an email copy of agent replies. Ignored while `DEMO_MODE=1`, because a public password would let anyone email anyone. |
 | `RESEND_FROM` | Sender, for example `SupportAI <support@yourdomain.com>`; the domain must be verified in Resend. Default `onboarding@resend.dev` only delivers to your own Resend account email. |
 | `SUPPORT_DB` | SQLite path when `DATABASE_URL` is not set, default `support.db` (`/data/support.db` in Docker). |
 

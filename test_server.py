@@ -285,17 +285,14 @@ def test_customer_gets_agent_reply_by_email(tmp_path, monkeypatch):
     monkeypatch.setattr(server.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda self: target()})())
     monkeypatch.setattr(server.urllib.request, "urlopen",
                         lambda req, timeout: sent.append(req) or type("R", (), {"close": lambda self: None})())
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
     assert c.post("/api/sessions/m/email", json={"email": "me@x.co"}).status_code == 404  # no ticket yet
     use_fake_llm(monkeypatch, "Billing | Negative | English", "High | Charged twice.")
     c.post("/api/chat", json={"session_id": "m", "message": "Charged twice!"})
     assert c.post("/api/sessions/m/email", json={"email": "bad"}).status_code == 422
     assert c.post("/api/sessions/m/email", json={"email": "Me@X.co"}).json() == {"ok": True}
     st = c.get("/api/sessions/m/status").json()
-    assert st["ticket"]["email"] is True and st["email_enabled"] is False
-
-    c.post("/api/tickets/1/reply", json={"message": "Refunded <b>now</b>."}, headers=AGENT)
-    assert sent == []  # no RESEND_API_KEY: nothing is sent
-    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    assert st["ticket"]["email"] is True and st["email_enabled"] is True
     c.post("/api/tickets/1/reply", json={"message": "Refunded <b>now</b>."}, headers=AGENT)
     assert len(sent) == 1 and sent[0].full_url == "https://api.resend.com/emails"
     mail = json.loads(sent[0].data)
@@ -303,3 +300,8 @@ def test_customer_gets_agent_reply_by_email(tmp_path, monkeypatch):
     assert "Refunded <b>now</b>." in mail["text"] and "html" not in mail
     assert sent[0].get_header("Authorization") == "Bearer re_test"
     assert c.get("/api/integrations", headers=AGENT).json()["email"] is True
+
+    monkeypatch.setenv("DEMO_MODE", "1")  # public password: email must switch off
+    c.post("/api/tickets/1/reply", json={"message": "phish"}, headers=AGENT)
+    assert len(sent) == 1
+    assert c.post("/api/sessions/m/email", json={"email": "x@y.co"}).status_code == 404
