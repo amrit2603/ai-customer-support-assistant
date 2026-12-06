@@ -7,6 +7,14 @@ An AI customer support desk built with **LangGraph + Groq**, a **FastAPI** backe
 streaming answers in their own language, grounded in help articles. Upset customers are handed to a human agent, who
 gets an AI summary, a priority, a drafted reply and live analytics.
 
+![SupportAI home page](docs/home.png)
+
+| Customer chat | Agent Desk |
+| --- | --- |
+| ![Streaming answer with sources, mood meter and follow-ups](docs/chat.png) | ![Ticket with AI summary, priority and canned replies](docs/agent.png) |
+| **Demo sign-in** | **Analytics (dark mode)** |
+| ![Sign-in page revealing the demo password](docs/signin.png) | ![AI weekly insights and charts](docs/analytics.png) |
+
 ---
 
 ## What it does
